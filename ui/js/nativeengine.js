@@ -1,7 +1,7 @@
 // motor nativo de Android (beta): la música suena con ExoPlayer (Media3) en un servicio de Android, no en la WebView.
 // Tiene los mismos métodos que el motor de siempre (audio.js), así el resto de la interfaz no cambia.
 // Al servicio se le manda la canción actual con las de antes y después: si Android duerme la interfaz, sigue sola.
-import { bus, debounce } from './core.js';
+import { bus, debounce, volGain } from './core.js';
 
 const nat = window.PetalwaveNative;
 const WIN_BACK = 20, WIN_AHEAD = 80;   // canciones de la cola que conoce el servicio
@@ -108,7 +108,7 @@ export class NativeEngine {
   energy() { let s = 0; for (let i = 0; i < 32; i++) s += this.fft[i]; return Math.min(1, s / 32 / 255 * 1.6); }
 
   // sonido
-  setVolume(master, muted) { this.volume = muted ? 0 : Math.min(1, master); this.cmd('vol:' + this.volume.toFixed(3)); }
+  setVolume(master, muted) { this.volume = muted ? 0 : Math.min(1, volGain(master)); this.cmd('vol:' + this.volume.toFixed(3)); }
   setEq(eq) { try { nat.nEq(JSON.stringify({ on: eq.on !== false, bands: eq.bands || [], preamp: eq.preamp || 0, bass: eq.bass || 0, treble: eq.treble || 0 })); } catch {} }
   setSongDb() {} setNorm() {} setAutoLevel() {}
   level() { return 1; }

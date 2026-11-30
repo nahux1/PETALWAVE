@@ -97,7 +97,7 @@ const DEFAULT_PREFS = {
   notify: true, notifyToast: true, blur: true, anim: true, compact: false, sideTab: 'queue', ws: 'home',
   libView: 'songs', libSort: { key: 'added', dir: -1 },
   shortcuts: { ...DEFAULT_SHORTCUTS },
-  vol: { master: 0.8, muted: false, norm: false, perSong: {} },
+  vol: { master: 0.8, muted: false, norm: false, perSong: {}, curve: 'db' },
   eq: { on: true, preset: 'plano', bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], bass: 0, treble: 0, balance: 0, preamp: 0, custom: {} },
   dl: { format: 'mp3', quality: '320', cookies: '', playlist: false },
   dlAsk: true, dlPick: 'mp3',
@@ -108,12 +108,32 @@ let prefs = structuredClone(DEFAULT_PREFS);
 const pushPrefs = debounce(() => api.post('/api/settings', { ui: prefs }).catch(() => {}), 800);
 // al cerrar la ventana (o recargar) se manda lo pendiente en el momento, así no se pierde el último cambio
 addEventListener('pagehide', () => { try { navigator.sendBeacon('/api/settings', new Blob([JSON.stringify({ ui: prefs })], { type: 'application/json' })); } catch {} });
+// ---------- volumen: el oído escucha en decibeles, no en ganancia ----------
+// posición del deslizador (0–1.5) → ganancia. 0–100 % va de −40 dB a 0 dB parejo (cada paso se oye igual);
+// el último 10 % baja suave hasta silencio de verdad; de 100 % a 150 % sube hasta +3,5 dB (refuerzo).
+const VOL_FLOOR = -40, VOL_BOOST = 3.5;
+export function volGain(pos) {
+  pos = Math.max(0, Math.min(1.5, +pos || 0));
+  if (pos <= 0) return 0;
+  const db = pos > 1 ? (pos - 1) / 0.5 * VOL_BOOST : VOL_FLOOR * (1 - pos);
+  const g = Math.pow(10, db / 20);
+  return pos < 0.1 ? g * pos / 0.1 : g;
+}
+export function gainToPos(g) {
+  if (!(g > 0)) return 0;
+  const db = 20 * Math.log10(g);
+  const pos = db > 0 ? 1 + db / VOL_BOOST * 0.5 : 1 + db / -VOL_FLOOR;
+  return Math.max(0.01, Math.min(1.5, pos));
+}
+
 export const P = {
   async load(server) {
     const saved = (server && server.ui && Object.keys(server.ui).length ? server.ui : null) || local.get('pw-prefs') || {};
     prefs = { ...structuredClone(DEFAULT_PREFS), ...saved };
     prefs.shortcuts = { ...DEFAULT_SHORTCUTS, ...(saved.shortcuts || {}) };
     prefs.vol = { ...DEFAULT_PREFS.vol, ...(saved.vol || {}) };
+    // antes el deslizador era lineal (posición = ganancia): se pasa a la posición que suena igual de fuerte
+    if (saved.vol && saved.vol.curve !== 'db') { prefs.vol.master = Math.round(gainToPos(+saved.vol.master || 0) * 100) / 100; prefs.vol.curve = 'db'; }
     prefs.eq = { ...DEFAULT_PREFS.eq, ...(saved.eq || {}) };
     prefs.dl = { ...DEFAULT_PREFS.dl, ...(saved.dl || {}) };
     if (!Array.isArray(prefs.eq.bands) || prefs.eq.bands.length !== 10) prefs.eq.bands = DEFAULT_PREFS.eq.bands.slice();

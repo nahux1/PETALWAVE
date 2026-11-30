@@ -1,6 +1,6 @@
 // motor de audio: 2 reproductores (para fundir canciones) + video, cadena EQ 10 bandas, normalizador y limitador.
 // Cadena: deck(s) → mezcla → preamp → graves → 10 bandas → agudos → balance → [normalizar] → analizador → volumen → limitador → salida
-import { bus, mediaUrl, local } from './core.js';
+import { bus, mediaUrl, local, volGain } from './core.js';
 import { NativeEngine, nativeAvailable } from './nativeengine.js';
 
 // ---------- volumen parejo ----------
@@ -263,7 +263,7 @@ class Engine {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     this.master.gain.cancelScheduledValues(t);
-    this.master.gain.setTargetAtTime(muted ? 0 : master, t, 0.03);
+    this.master.gain.setTargetAtTime(muted ? 0 : volGain(master), t, 0.03);   // master = posición del deslizador
   }
   setSongDb(db) { this.songDb = db || 0; if (this.active && !this.paused) this.ramp(this.active, this.level(), 0.08); }
   setEq(eq) {

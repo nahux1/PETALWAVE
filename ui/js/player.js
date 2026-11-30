@@ -1,5 +1,5 @@
 // reproductor: cola, historial, repetir/aleatorio, reanudación, estadísticas, Media Session y UI de "now playing"
-import { $, $$, bus, P, api, toast, fmtTime, coverUrl, host, clamp } from './core.js';
+import { $, $$, bus, P, api, toast, fmtTime, coverUrl, host, clamp, volGain } from './core.js';
 import { onListen } from './taste.js';
 import { engine } from './audio.js';
 import { D, T, trackLabel } from './data.js';
@@ -292,7 +292,7 @@ setInterval(() => {
   // últimos 3 minutos: el volumen baja de a poco (como quien se queda dormido), hasta apagarse
   if (left <= 180000 && !engine.paused && engine.ctx) {
     sleep.fading = true;
-    const v = P.get('vol'), base = v.muted ? 0 : v.master;
+    const v = P.get('vol'), base = v.muted ? 0 : volGain(v.master);
     engine.master.gain.setTargetAtTime(base * Math.pow(Math.max(0, left) / 180000, 1.6), engine.ctx.currentTime, 0.8);
   }
   if (left <= 0) { sleep.until = 0; stopForSleep(); }
