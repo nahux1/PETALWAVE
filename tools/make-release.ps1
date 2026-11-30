@@ -9,7 +9,7 @@ if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 New-Item -ItemType Directory -Force $out, "$out\runtime", "$out\bin", "$out\licencias" | Out-Null
 
 # codigo de la app
-foreach ($f in 'server.js', 'index.html', 'README.md', 'CHANGELOG.md', 'petalwave.ico', 'build.bat', 'iniciar.bat', 'LICENSE', 'version.json') { Copy-Item "$src\$f" $out }
+foreach ($f in 'server.js', 'index.html', 'README.md', 'CHANGELOG.md', 'petalwave.ico', 'build.bat', 'iniciar.bat', 'permitir-control-remoto.bat', 'LICENSE', 'version.json') { Copy-Item "$src\$f" $out }
 foreach ($d in 'ui', 'src', 'build') { Copy-Item "$src\$d" "$out\$d" -Recurse }
 New-Item -ItemType Directory -Force "$out\lib" | Out-Null
 Copy-Item "$src\lib\*.dll" "$out\lib"
@@ -53,7 +53,7 @@ $upd = Join-Path $rel 'upd'
 if (Test-Path $upd) { Remove-Item -Recurse -Force $upd }
 New-Item -ItemType Directory -Force (Join-Path $upd 'petalwave/bin') | Out-Null
 $dst = Join-Path $upd 'petalwave'
-foreach ($f in 'server.js', 'index.html', 'version.json', 'README.md', 'LEEME.txt', 'CHANGELOG.md', 'LICENSE', 'petalwave.ico', 'petalwave.exe', 'build.bat', 'iniciar.bat') { Copy-Item (Join-Path $out $f) $dst }
+foreach ($f in 'server.js', 'index.html', 'version.json', 'README.md', 'LEEME.txt', 'CHANGELOG.md', 'LICENSE', 'petalwave.ico', 'petalwave.exe', 'build.bat', 'iniciar.bat', 'permitir-control-remoto.bat') { Copy-Item (Join-Path $out $f) $dst }
 foreach ($d in 'ui', 'src', 'build', 'lib') { Copy-Item (Join-Path $out $d) (Join-Path $dst $d) -Recurse }
 Copy-Item (Join-Path $out 'bin/yt-dlp.exe') (Join-Path $dst 'bin')
 $uzip = Join-Path $rel 'petalwave-update.zip'

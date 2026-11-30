@@ -1,5 +1,18 @@
 # petalwave — registro de cambios
 
+## 2.24.0 — mapa de tu música, DJ por tono, portadas generadas, playlists con reglas y volumen en dB
+- **Análisis v3** (`ui/js/dj.js`): a lo del 2.23 se suma la tonalidad y el timbre.
+  - Tonalidad: cromagrama solo con los picos del espectro (FFT de 4096 a 11 kHz, ~180 ventanas, 80 Hz–2 kHz, peso `p^0.25/√f`) y perfiles de Krumhansl. Con progresiones de prueba (triángulo y diente de sierra): 12 de 12 bien. Con el peso logarítmico de antes daba la quinta.
+  - Timbre: centroide, planitud, graves (<250 Hz) y agudos (>2,5 kHz). Se guarda en `pw-dj` con `v:3`; las v2 siguen sirviendo para el tempo.
+  - `camelot()` y `keyClash()`: `djOrder()` suma el choque de tonos al costo (opción `djKey`). La cola muestra el código Camelot.
+- **Mapa** (`ui/js/musicmap.js`, vista `map`): x = energía/golpes/tempo, y = modo mayor + brillo + agudos − graves, por percentil y con un corrimiento según el tono. Canvas con DPR; el camino se reparte en N puntos y toma la canción sin usar más cercana a cada uno (hasta 16 % de la diagonal). El camino sobrevive a que se redibuje la vista. Medición de toda la biblioteca de a una, con pausa.
+- **Portadas generadas** (`ui/js/gencover.js`): un `error` en captura sobre `<img>` de `/cover/` o `/ytcover/` pone una imagen de canvas antes de que corra el `onerror` que la esconde. 4 formas (anillos, estallido, olas, astillas) según energía, golpes, graves y aspereza; color por tono. Se redibuja al medir la canción (opción `genCovers`).
+- **Playlists con reglas** (`ui/js/ruleplaylists.js`): fuente (biblioteca o favoritas), artista, género y "no escuchadas en N días"; vista `rule`. **Reconocidas:** historial de *¿Qué suena?* por día (hasta 200).
+- **Volumen** (`core.volGain`): posición → dB (0–100 % = −40…0 dB, el último 10 % baja a silencio, 100–150 % hasta +3,5 dB). Migración única del valor guardado (`vol.curve = 'db'`). También en el motor nativo de Android, el temporizador y la alarma.
+- **Launcher:** un vigía revisa `/api/status` cada 4 s y vuelve a arrancar el servidor si no responde dos veces seguidas.
+- **`JsonStore` (PC y Android):** si un archivo no se puede leer, se copia a `.danado-<fecha>` antes de empezar de cero; acepta BOM. En Android, `json.dumps` se reintenta si otro hilo cambia los datos ("dictionary changed size during iteration").
+- `permitir-control-remoto.bat`: regla de firewall para el puerto 3738, solo Node y solo la red local. Textos nuevos en inglés y portugués (54).
+
 ## 2.23.0 — modo DJ, radios, podcasts, letras sin internet y repetidas mejoradas
 - **Modo DJ** (`ui/js/dj.js`):
   - Cada canción se decodifica a 11 kHz (`OfflineAudioContext`). De ahí sale la curva de golpes (subidas de energía, con más peso en los graves).
