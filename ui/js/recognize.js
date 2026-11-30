@@ -42,23 +42,50 @@ function paintHist() {
   const h = local.get(HIST, []) || [];
   $('#rcHist').innerHTML = h.length ? `<div class="rc-hh">reconocidas antes</div>` + h.slice(0, 8).map((x, i) => `<div class="rc-hi" data-h="${i}">${x.art ? `<img src="${esc(x.art)}" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">` : '<i>♪</i>'}<div><b>${esc(x.title)}</b><span>${esc(x.artist)} · ${new Date(x.at).toLocaleDateString()}</span></div></div>`).join('') : '';
   $('#rcHist').querySelectorAll('[data-h]').forEach((el) => (el.onclick = () => showResult(h[+el.dataset.h], true)));
+  if (h.length) {
+    const more = document.createElement('button');
+    more.className = 'cb'; more.textContent = 'ver historial completo';
+    more.onclick = recognizedHistory;
+    $('#rcHist').appendChild(more);
+  }
+}
+
+export function recognizedHistory() {
+  const o = overlay(); o.hidden = false;
+  $('#rcMain').innerHTML = '<h2>Canciones reconocidas</h2>';
+  const h = (local.get(HIST, []) || []).sort((a, b) => b.at - a.at);
+  const today = new Date().toDateString();
+  const yesterday = new Date(); yesterday.setDate(yesterday.getDate() - 1);
+  let previous = '';
+  $('#rcHist').innerHTML = h.map((r, i) => {
+    const d = new Date(r.at), key = d.toDateString();
+    const label = key === today ? 'Hoy' : key === yesterday.toDateString() ? 'Ayer' : d.toLocaleDateString();
+    const heading = key === previous ? '' : `<h3 class="rc-hh">${esc(label)}</h3>`;
+    previous = key;
+    return heading + `<button class="rc-hi" data-entry="${i}"><i>♪</i><div><b>${esc(r.title)}</b><span>${esc(r.artist)} · ${esc(d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</span></div></button>`;
+  }).join('') || '<p class="m">Las canciones que identifiques con «¿Qué suena?» van a aparecer acá.</p>';
+  $('#rcHist').querySelectorAll('[data-entry]').forEach((b) => {
+    b.onclick = () => { $('#rcHist').innerHTML = ''; showResult(h[Number(b.dataset.entry)], true); };
+  });
 }
 
 // la canción reconocida en YouTube Music (para escucharla, bajarla o darle ♥)
 async function findOnYtm(r) {
-  if (r.videoId) return T('yt_' + r.videoId) || null;
+  if (r.videoId) return D.tracks.find((t) => t.ytId === r.videoId) || T('yt_' + r.videoId) ||
+    remoteTrack({ videoId: r.videoId, title: r.title, artists: [r.artist], album: r.album });
   const own = D.tracks.find((t) => (t.title + ' ' + t.artist).toLowerCase().includes(r.title.toLowerCase()) && (t.artist || '').toLowerCase().includes(r.artist.split(/[,&]/)[0].trim().toLowerCase()));
   if (own) return own;
   const j = await api.get('/api/ytm/search?filter=songs&q=' + encodeURIComponent(r.artist + ' ' + r.title));
   const it = (j.items || []).find((x) => x.videoId);
   if (!it) return null;
   r.videoId = it.videoId;
-  saveHist(r);
+  const history = local.get(HIST, []) || [];
+  local.set(HIST, history.map((x) => x.at === r.at && x.title === r.title && x.artist === r.artist ? { ...x, videoId: it.videoId } : x));
   return remoteTrack(it);
 }
 function saveHist(r) {
-  const h = (local.get(HIST, []) || []).filter((x) => !(x.title === r.title && x.artist === r.artist));
-  local.set(HIST, [r, ...h].slice(0, 50));
+  const h = local.get(HIST, []) || [];
+  local.set(HIST, [r, ...h].slice(0, 200));
 }
 
 function showResult(r, fromHist) {
@@ -74,9 +101,11 @@ function showResult(r, fromHist) {
         <button class="cb" data-a="dl">${icon('dl')} descargar</button>
         ${r.link ? `<button class="cb" data-a="link">abrir link</button>` : ''}
         <button class="cb" data-a="again">${icon('radio')} otra</button>
+        ${fromHist ? '<button class="cb" data-a="history">volver al historial</button>' : ''}
       </div></div>`;
   m.querySelectorAll('[data-a]').forEach((b) => (b.onclick = async () => {
     const a = b.dataset.a;
+    if (a === 'history') return recognizedHistory();
     if (a === 'again') return listen();
     if (a === 'link') return window.open(r.link, '_blank');
     b.disabled = true;
@@ -101,7 +130,7 @@ function showMsg(title, sub, retry = true) {
 }
 
 export async function listen() {
-  const o = overlay(); o.hidden = false; paintHist();
+  const o = overlay(); o.hidden = false; $('#rcHist').innerHTML = '';
   stopMic();
   // el medidor de sonido se crea en el mismo toque (si se crea después del permiso del micrófono, el navegador puede no dejarlo arrancar)
   const ctx = new (window.AudioContext || window.webkitAudioContext)();

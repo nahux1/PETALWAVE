@@ -42,6 +42,8 @@ function tasteLine() {
 }
 import { C } from './custom.js';
 import { renderHistory } from './history.js';
+import { rules, ruleById, ruleTracks, editRule, removeRule } from './ruleplaylists.js';
+import { recognizedHistory } from './recognize.js';
 import { recordNav } from './adapt.js';
 import { renderCast, castMenu, castLeave } from './cast.js';
 import { findDupes, bestOf, whyBest, onlineTwins } from './tidy.js';
@@ -58,6 +60,7 @@ export const lib = { view: () => view, ids: () => ids };
 // ---------- navegación ----------
 // nombre de una vista (para "tus accesos" de Inicio)
 function viewName(v) {
+  if (v.type === 'rule') return ruleById(v.key)?.name || '';
   if (v.type === 'pl') { const p = D.playlists.find((x) => x.id === v.key); return p ? p.name : v.key === 'liked' ? 'Me gusta' : ''; }
   if (v.type === 'auto') { const a = D.auto.find((x) => x.id === v.key); return a ? a.name : ''; }
   if (v.type === 'mix') return mixInfo(v.key).name;
@@ -67,6 +70,7 @@ function viewName(v) {
 }
 export function go(v) {
   view = v;
+  $$('#navPl [data-rule]').forEach((b) => b.classList.toggle('on', v.type === 'rule' && b.dataset.rule === v.key));
   try { if (v.key || ['recs', 'disc', 'hist'].includes(v.type)) recordNav(v, viewName(v)); } catch {}
   if (v.type === 'recs') { REC.local = recsLocal(60); for (const r of REC.local) WHY.set(r.id, r.why); }
   if (v.type === 'mix') loadMix(v.key);
@@ -83,7 +87,7 @@ export function go(v) {
 
 function applyNavFilter() {
   const q = norm(($('#navFlt') || {}).value || '').trim();
-  $$('#navYtm [data-ytm], #navPl [data-pl], #navAuto [data-auto]').forEach((b) => b.classList.toggle('flt-hide', !!q && !norm(b.textContent).includes(q)));
+  $$('#navYtm [data-ytm], #navPl button, #navAuto [data-auto]').forEach((b) => b.classList.toggle('flt-hide', !!q && !norm(b.textContent).includes(q)));
   // al buscar, abrir las secciones para que se vean los resultados
   if (q) $$('#lnav .lgrp.closed').forEach((g) => { if (g.dataset.grp !== 'lib') g.classList.add('peek'), g.classList.remove('closed'); });
   else $$('#lnav .lgrp.peek').forEach((g) => { g.classList.remove('peek'); g.classList.add('closed'); });
@@ -108,6 +112,7 @@ function renderNav() {
   if (!pls.some((p) => p.id === 'liked')) pls.unshift({ id: 'liked', name: 'Me gusta', tracks: [] });
   $('#navPl').innerHTML = pls.map((p) => `<button data-pl="${esc(p.id)}"${p.id === 'liked' ? ' class="pl-liked"' : ''}>${icon(p.id === 'liked' ? 'heart' : 'lyr')}${esc(p.name)}<span class="c">${p.tracks.length || ''}</span></button>`).join('');
   // re-marcar la vista activa
+  $('#navPl').insertAdjacentHTML('beforeend', rules().map((r) => `<button data-rule="${esc(r.id)}" class="${view.type === 'rule' && view.key === r.id ? 'on' : ''}">${icon('lyr')}${esc(r.name)}</button>`).join(''));
   $$('#lnav [data-pl]').forEach((b) => b.classList.toggle('on', view.type === 'pl' && b.dataset.pl === view.key));
   $$('#lnav [data-auto]').forEach((b) => b.classList.toggle('on', view.type === 'auto' && b.dataset.auto === view.key));
   applyNavFilter();
@@ -148,6 +153,7 @@ function viewTracks() {
 function viewTracksRaw() {
   const all = D.tracks;
   switch (view.type) {
+    case 'rule': return filtered(ruleTracks(ruleById(view.key)));
     case 'songs': return sorted(filtered(all), P.get('libSort'));
     case 'recent': return filtered(all).sort((a, b) => b.added - a.added).slice(0, 200);
     case 'artist': return sorted(filtered(all.filter((t) => t._a === view.key)), { key: 'album', dir: 1 });
@@ -194,6 +200,8 @@ function headerHtml(list) {
   const big = (title, coverId, kind, extra) => `<div class="ttlbar">${coverId ? `<img class="hcover" src="${coverUrl(coverId, 't')}" onerror="this.style.visibility='hidden'">` : ''}<div><div class="sub">${esc(kind)}</div><h2 data-raw>${esc(title)}</h2><div class="sub">${sub}</div>${acts(extra)}</div></div>`;
   const firstCover = (l) => (l.find((t) => t.hasCover || t.video) || l[0] || {}).id;
   switch (view.type) {
+    case 'rule': return big(ruleById(view.key)?.name || 'Playlist', firstCover(list), 'playlist con reglas',
+      '<button class="cb" data-h="editrule">editar reglas</button><button class="cb danger" data-h="delrule">borrar</button>');
     case 'artist': return big(view.key, firstCover(list), 'artista', `<button class="cb" data-h="radio">${icon('radio')} radio</button>`);
     case 'album': return big(view.key.album, firstCover(list), 'álbum · ' + view.key.artist);
     case 'genre': return big(view.key, null, 'género');
@@ -262,6 +270,14 @@ function bindHeader(head, list) {
     if (b.dataset.h === 'sharepl') return sharePlaylist(view.key);
     if (b.dataset.h === 'recsnew') { if (view.type === 'disc') return loadDisc(true); if (view.type === 'mix') { loadMix(view.key); return render(); } REC.local = recsLocal(60); for (const r of REC.local) WHY.set(r.id, r.why); return render(); }
     const a = b.dataset.h;
+    if (a === 'editrule') return openRuleEditor(ruleById(view.key));
+    if (a === 'delrule') {
+      const id = view.key;
+      if (await confirm2('Borrar playlist con reglas', 'Las canciones se conservan en tu biblioteca.', 'borrar', true)) {
+        removeRule(id); renderNav(); go({ type: 'songs' });
+      }
+      return;
+    }
     if (a === 'play') playList(ids, 0, { shuffle: false });
     if (a === 'shuffle') playList(ids, Math.floor(Math.random() * ids.length), { shuffle: true });
     if (a === 'radio') radio(ids[0]);
@@ -284,6 +300,7 @@ function bindHeader(head, list) {
 // ---------- tabla virtualizada ----------
 function renderTable(body) {
   if (!ids.length) {
+    if (view.type === 'rule') { body.innerHTML = '<div class="empty">Ninguna canción coincide con las reglas y los filtros actuales.</div>'; return; }
     if (view.type === 'ytm') { const l = ytm.lists.get(view.key); body.innerHTML = `<div class="empty">${!l || ytm.loading.has(view.key) ? 'trayendo tu lista de YouTube Music…' : l.error ? esc(l.error) : 'esta lista está vacía'}</div>`; return; }
     body.innerHTML = D.tracks.length ? `<div class="empty">nada coincide con la búsqueda</div>`
       : D.scan && D.scan.scanning ? `<div class="empty">escaneando tu música…</div>`
@@ -426,6 +443,11 @@ async function addToPl(pid, chosen) {
   toast(after > before ? `agregada${after - before > 1 ? 's ' + (after - before) : ''} a «${p.name}»` : 'ya estaba en la playlist', { ms: 1600 });
   if (view.type === 'pl' && view.key === pid) render();
 }
+async function openRuleEditor(rule) {
+  const saved = await editRule(rule);
+  if (saved) { renderNav(); go({ type: 'rule', key: saved.id }); }
+}
+
 export async function newPlaylist(chosen = []) {
   const name = await prompt2('Nueva playlist', 'Nombre:', '');
   if (!name) return;
@@ -653,6 +675,9 @@ export function initLibrary() {
   $('#lnav').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.id === 'bNewPl') return newPlaylist();
+    if (b.id === 'bRulePl') return openRuleEditor();
+    if (b.id === 'bRecognized') return recognizedHistory();
+    if (b.dataset.rule) return go({ type: 'rule', key: b.dataset.rule });
     if (b.id === 'bImpPl') return importDialog((p) => go({ type: 'pl', key: p.id }));
     if (b.dataset.view) go({ type: b.dataset.view });
     if (b.dataset.pl) go({ type: 'pl', key: b.dataset.pl });
@@ -714,6 +739,7 @@ export function initLibrary() {
   });
   bus.on('pl:loaded', () => { renderNav(); render(); });
   bus.on('auto:loaded', renderNav);
+  bus.on('taste', () => { if (view.type === 'rule') render(); });
   bus.on('np', repaint);
   view = { type: P.get('libView') || 'songs' };
   $$('#lnav [data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === view.type));
