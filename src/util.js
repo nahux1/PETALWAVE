@@ -184,7 +184,15 @@ function serveRange(req, res, file, type) {
 class JsonStore {
   constructor(file, def) {
     this.file = file;
-    try { this.data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { this.data = def(); }
+    let raw = null;
+    try { raw = fs.readFileSync(file, 'utf8'); } catch {}
+    try { this.data = raw == null ? def() : JSON.parse(raw.replace(/^﻿/, '')); }
+    catch (e) {
+      // dañado: se aparta una copia antes de empezar de cero, así el próximo guardado no lo pisa
+      const bad = file + '.danado-' + new Date().toISOString().replace(/[:.]/g, '-');
+      try { fs.copyFileSync(file, bad); console.error('archivo dañado, guardé una copia en', bad, '-', e.message); } catch {}
+      this.data = def();
+    }
     this.t = null;
   }
   save(now = false) {

@@ -89,6 +89,82 @@ static class Launcher
     public static Mutex Single;
     public static EventWaitHandle ShowSignal;
 
+    // ---------- servidor local (oculto) ----------
+    // el de esta ventana (si lo arrancó ella); se cierra al cerrar la ventana
+    static Process server;
+    static StreamWriter log;
+    static volatile bool closing;
+    static bool StartServer(string data, bool quiet = false)
+    {
+        string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        // versión portable: Node viene dentro de la carpeta (runtime\node.exe), no hace falta instalar nada
+        string bundled = Path.Combine(AppDir, "runtime", "node.exe");
+        string node = File.Exists(bundled) ? bundled : FindInPath("node.exe", Path.Combine(pf, "nodejs", "node.exe"));
+        if (node == null)
+        {
+            if (!quiet) MessageBox.Show("No se encontró Node.js.\nInstalalo desde https://nodejs.org y volvé a abrir petalwave.", Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return false;
+        }
+        try
+        {
+            var fs = new FileStream(Path.Combine(data, "server.log"), FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
+            log = new StreamWriter(fs) { AutoFlush = true };
+        }
+        catch { log = new StreamWriter(Stream.Null); }
+        var psi = new ProcessStartInfo(node, "\"" + Path.Combine(AppDir, "server.js") + "\" --no-open")
+        {
+            WorkingDirectory = AppDir,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+#if PWTEST
+        psi.EnvironmentVariables["PORT"] = "3743";
+#endif
+        server = Process.Start(psi);
+        var w = log;
+        server.OutputDataReceived += (s, e) => { if (e.Data != null) lock (w) w.WriteLine(e.Data); };
+        server.ErrorDataReceived += (s, e) => { if (e.Data != null) lock (w) w.WriteLine(e.Data); };
+        server.BeginOutputReadLine();
+        server.BeginErrorReadLine();
+
+        for (int i = 0; i < 60 && !Alive(); i++)
+        {
+            if (server.HasExited) break;
+            Thread.Sleep(200);
+        }
+        if (!Alive())
+        {
+            if (!quiet) MessageBox.Show("El servidor no arrancó.\nMirá el log en:\n" + Path.Combine(data, "server.log"), Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            try { if (!server.HasExited) server.Kill(); } catch { }
+            return false;
+        }
+
+        return true;
+    }
+    // si el servidor se cae con la ventana abierta (o el que estaba se cerró solo), se vuelve a arrancar
+    static void Watchdog(string data)
+    {
+        var t = new Thread(() =>
+        {
+            int misses = 0;
+            while (true)
+            {
+                Thread.Sleep(4000);
+                if (closing) return;
+                if (Alive()) { misses = 0; continue; }
+                if (++misses < 2) continue;
+                misses = 0;
+                Trace("el servidor no responde: lo vuelvo a arrancar");
+                try { if (server != null && !server.HasExited) server.Kill(); } catch { }
+                if (log != null) { try { log.Dispose(); } catch { } log = null; }
+                try { if (closing) return; if (StartServer(data, true) && Alive()) Trace("servidor reiniciado"); } catch (Exception e) { Trace("no pude reiniciar el servidor: " + e.Message); }
+            }
+        }) { IsBackground = true, Name = "vigia-servidor" };
+        t.Start();
+    }
+
     static int Run()
     {
         bool first;
@@ -107,55 +183,8 @@ static class Launcher
         }
 
         // ---------- servidor local (oculto) ----------
-        Process server = null;
-        StreamWriter log = null;
-        if (!Alive())
-        {
-            string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-            // versión portable: Node viene dentro de la carpeta (runtime\node.exe), no hace falta instalar nada
-            string bundled = Path.Combine(AppDir, "runtime", "node.exe");
-            string node = File.Exists(bundled) ? bundled : FindInPath("node.exe", Path.Combine(pf, "nodejs", "node.exe"));
-            if (node == null)
-            {
-                MessageBox.Show("No se encontró Node.js.\nInstalalo desde https://nodejs.org y volvé a abrir petalwave.", Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return 1;
-            }
-            try
-            {
-                var fs = new FileStream(Path.Combine(data, "server.log"), FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
-                log = new StreamWriter(fs) { AutoFlush = true };
-            }
-            catch { log = new StreamWriter(Stream.Null); }
-            var psi = new ProcessStartInfo(node, "\"" + Path.Combine(AppDir, "server.js") + "\" --no-open")
-            {
-                WorkingDirectory = AppDir,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            };
-#if PWTEST
-            psi.EnvironmentVariables["PORT"] = "3743";
-#endif
-            server = Process.Start(psi);
-            var w = log;
-            server.OutputDataReceived += (s, e) => { if (e.Data != null) lock (w) w.WriteLine(e.Data); };
-            server.ErrorDataReceived += (s, e) => { if (e.Data != null) lock (w) w.WriteLine(e.Data); };
-            server.BeginOutputReadLine();
-            server.BeginErrorReadLine();
-
-            for (int i = 0; i < 60 && !Alive(); i++)
-            {
-                if (server.HasExited) break;
-                Thread.Sleep(200);
-            }
-            if (!Alive())
-            {
-                MessageBox.Show("El servidor no arrancó.\nMirá el log en:\n" + Path.Combine(data, "server.log"), Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
-                try { if (!server.HasExited) server.Kill(); } catch { }
-                return 1;
-            }
-        }
+        if (!Alive() && !StartServer(data)) return 1;
+        Watchdog(data);
         Trace("servidor OK");
 
         // ---------- ventana ----------
@@ -171,6 +200,7 @@ static class Launcher
             BrowserFallback.Run(Url, data);
         }
 
+        closing = true;
         Trace("ventana cerrada");
         if (server != null && !server.HasExited)
         {

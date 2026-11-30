@@ -61,10 +61,20 @@ class JsonStore:
     def __init__(self, file, default):
         self.file = file
         self.lock = threading.Lock()
-        try:
-            with open(file, encoding="utf-8") as f:
-                self.data = json.load(f)
-        except Exception:  # noqa: BLE001
+        self.data = None
+        if os.path.exists(file):
+            try:
+                with open(file, encoding="utf-8-sig") as f:
+                    self.data = json.load(f)
+            except Exception as e:  # noqa: BLE001
+                # dañado: se aparta una copia antes de empezar de cero, así el próximo guardado no lo pisa
+                bad = file + ".danado-" + time.strftime("%Y%m%d-%H%M%S")
+                try:
+                    shutil.copyfile(file, bad)
+                    print("archivo dañado, guardé una copia en", bad, "-", e, flush=True)
+                except Exception:  # noqa: BLE001
+                    pass
+        if self.data is None:
             self.data = default()
         self._t = None
 
@@ -78,11 +88,29 @@ class JsonStore:
         self._t.start()
 
     def _write(self):
+        # los pedidos llegan en varios hilos a la vez: si otro hilo cambia los datos mientras se arma el JSON
+        # ("dictionary changed size during iteration"), se reintenta en vez de perder el guardado en silencio
         with self.lock:
-            tmp = self.file + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(self.data, f, ensure_ascii=False)
-            os.replace(tmp, self.file)
+            text = None
+            for _ in range(8):
+                try:
+                    text = json.dumps(self.data, ensure_ascii=False)
+                    break
+                except RuntimeError:
+                    time.sleep(0.03)
+            if text is None:
+                print("no pude guardar", self.file, "(los datos cambiaban sin parar): se reintenta en 2 s", flush=True)
+                self._t = threading.Timer(2, self._write)
+                self._t.daemon = True
+                self._t.start()
+                return
+            try:
+                tmp = self.file + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    f.write(text)
+                os.replace(tmp, self.file)
+            except OSError as e:
+                print("no pude guardar", self.file, "-", e, flush=True)
 
 
 def broadcast(kind, data):
