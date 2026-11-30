@@ -6,7 +6,7 @@ import { engine } from './audio.js';
 import { karaoke } from './comfort.js';
 import { getLang } from './i18n.js';
 import { getDragIds, trackMenu, newPlaylist } from './library.js';
-import { djInfo, djOn, toggleDj, djOrder } from './dj.js';
+import { djInfo, djOn, toggleDj, djOrder, camelot } from './dj.js';
 import { isOffline, noteLyrics } from './offline.js';
 
 let tab = 'queue';
@@ -22,7 +22,7 @@ let dj = false;
 function qrow(t, i, cls) {
   return `<div class="qrow ${cls}" data-qi="${i}" draggable="true"><span class="ix">${i === S.qi ? '♪' : i + 1}</span>
     <img loading="lazy" src="${coverUrl(t.id, 't')}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'th'}))">
-    <div style="min-width:0"><div class="n">${esc(t.title)}</div><div class="a">${dj && djInfo(t.id) ? `<span class="bpm">${Math.round(djInfo(t.id).b)} bpm</span> · ` : ''}${esc(t.artist || '—')} · ${t.live ? 'en vivo' : fmtTime(t.duration)}</div></div>
+    <div style="min-width:0"><div class="n">${esc(t.title)}</div><div class="a">${dj && djInfo(t.id) ? `<span class="bpm">${Math.round(djInfo(t.id).b)} bpm${camelot(djInfo(t.id).key) ? ' · ' + camelot(djInfo(t.id).key).code : ''}</span> · ` : ''}${esc(t.artist || '—')} · ${t.live ? 'en vivo' : fmtTime(t.duration)}</div></div>
     <button class="x" data-qx="${i}" title="quitar">${icon('x')}</button></div>`;
 }
 function renderQueue() {

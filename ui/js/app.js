@@ -23,6 +23,8 @@ import { initRemote } from './remotectl.js';
 import { initParty } from './party.js';
 import { initCast } from './cast.js';
 import { initDj } from './dj.js';
+import { initGenCovers } from './gencover.js';
+import { initMap } from './musicmap.js';
 import { renderHome, initHome } from './home.js';
 import { renderExplore, initExplore } from './explore.js';
 import { initGsearch, open as openSearch } from './gsearch.js';
@@ -410,6 +412,8 @@ async function boot() {
   initParty();
   initCast();
   initDj();
+  initGenCovers();
+  initMap();
   initHome();
   initExplore();
   initAdapt();
