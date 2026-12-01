@@ -420,6 +420,8 @@ static class AppWindow
     // Una ventana con TikTok (tu sesión queda guardada en data\tiktok-web, aparte del resto). Petalwave abre tu perfil,
     // toca la pestaña "Me gusta" y baja hasta el final; ui\tiktok-page.js lee la lista tal como la carga la página
     // y manda solo video + canción + artista. La contraseña la escribís en la página de TikTok: Petalwave no la ve.
+    // para el registro: solo sitio y camino (sin lo que va después de "?", que puede traer datos de la sesión)
+    static string SafeUrl(string url) { Uri u; return Uri.TryCreate(url ?? "", UriKind.Absolute, out u) ? u.Host + u.AbsolutePath : "?"; }
     static bool tiktokOpen;
     static CoreWebView2Environment tiktokEnv;
     static async void ShowTikTok(Form owner, string data, Action<string> send, bool logout)
@@ -454,7 +456,31 @@ static class AppWindow
             c.Settings.IsPasswordAutosaveEnabled = false;
             c.Settings.IsGeneralAutofillEnabled = false;
             if (logout) c.CookieManager.DeleteAllCookies();
-            c.NewWindowRequested += (a, b) => { b.Handled = true; c.Navigate(b.Uri); };
+            // "Continuar con Google / Facebook / Apple" abre una ventanita que al terminar le avisa a TikTok (window.opener):
+            // tiene que ser una ventana de verdad, no cargarla encima de TikTok (si no, queda en blanco y no hay sesión)
+            c.NewWindowRequested += async (a, b) =>
+            {
+                var def = b.GetDeferral();
+                try
+                {
+                    Launcher.Trace("tiktok: ventana aparte " + SafeUrl(b.Uri));
+                    var pf = new Form { Text = "Iniciar sesión — TikTok (petalwave)", Size = new Size(520, 720), StartPosition = FormStartPosition.CenterParent, Icon = owner.Icon, BackColor = Color.White };
+                    var pw = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.White };
+                    pf.Controls.Add(pw);
+                    pf.Show(f);
+                    await pw.EnsureCoreWebView2Async(tiktokEnv);
+                    var pc = pw.CoreWebView2;
+                    pc.Settings.AreDevToolsEnabled = false;
+                    pc.Settings.IsPasswordAutosaveEnabled = false;
+                    pc.Settings.IsGeneralAutofillEnabled = false;
+                    pc.WindowCloseRequested += (x, y) => { try { pf.Close(); } catch { } };
+                    pc.NavigationCompleted += (x, y) => Launcher.Trace("tiktok: ventana aparte en " + SafeUrl(pc.Source) + (y.IsSuccess ? "" : " (error " + y.WebErrorStatus + ")"));
+                    b.NewWindow = pc;
+                    b.Handled = true;
+                }
+                catch (Exception ex) { Launcher.Trace("tiktok: no pude abrir la ventana aparte " + ex.Message); b.Handled = true; c.Navigate(b.Uri); }
+                finally { def.Complete(); }
+            };
             var page = File.ReadAllText(Path.Combine(Launcher.AppDir, "ui", "tiktok-page.js"));
             await c.AddScriptToExecuteOnDocumentCreatedAsync(page);
             c.WebMessageReceived += (a, b) =>
@@ -462,12 +488,14 @@ static class AppWindow
                 string m; try { m = b.TryGetWebMessageAsString(); } catch { return; }
                 if (string.IsNullOrEmpty(m) || m.Length > 4000000) return;
                 Uri src; if (!Uri.TryCreate(c.Source, UriKind.Absolute, out src) || !src.Host.EndsWith("tiktok.com")) return;
+                Launcher.Trace("tiktok: " + (m.Contains("\"k\":\"items\"") ? "lista recibida (" + m.Length + " bytes)" : m.Length < 80 ? m : "mensaje"));
                 send("tiktok:data:" + m);
                 if (m.Contains("\"k\":\"end\"") || (m.Contains("\"k\":\"items\"") && m.Contains("\"more\":false"))) finish("done");
                 else if (m.Contains("\"k\":\"notab\"")) finish("notab");
             };
             c.NavigationCompleted += async (a, b) =>
             {
+                Launcher.Trace("tiktok: " + SafeUrl(c.Source) + (b.IsSuccess ? "" : " (error " + b.WebErrorStatus + ")"));
                 if (finished) return;
                 Uri u; if (!Uri.TryCreate(c.Source, UriKind.Absolute, out u) || !u.Host.EndsWith("tiktok.com")) return;
                 var path = u.AbsolutePath;
