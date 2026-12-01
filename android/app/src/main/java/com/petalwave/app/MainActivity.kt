@@ -331,6 +331,11 @@ class MainActivity : Activity() {
         @JavascriptInterface fun nFft(): String = NativeService.instance?.fftCsv() ?: ""
         @JavascriptInterface fun nQueue(): String = NativeService.instance?.let { s -> var r = ""; val l = java.util.concurrent.CountDownLatch(1); runOnUiThread { r = s.queueIds(); l.countDown() }; l.await(2, java.util.concurrent.TimeUnit.SECONDS); r } ?: ""
         @JavascriptInterface fun installUpdate(url: String, sha256: String) = Updater.start(this@MainActivity, url, sha256) { m -> hostMsg("upd:$m") }
+        // me gusta de TikTok (ver TikTokActivity); lo leído vuelve a la interfaz como "tiktok:…"
+        @JavascriptInterface fun tiktok(logout: Boolean) = runOnUiThread {
+            TikTokActivity.onMsg = { m -> hostMsg(m) }
+            startActivity(Intent(this@MainActivity, TikTokActivity::class.java).putExtra(TikTokActivity.LOGOUT, logout))
+        }
         @JavascriptInterface fun login() = runOnUiThread {
             LoginActivity.onResult = { r -> hostMsg("login:" + r) }
             startActivity(Intent(this@MainActivity, LoginActivity::class.java))

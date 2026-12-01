@@ -416,6 +416,87 @@ static class AppWindow
         f.Show(owner);
     }
 
+    // ---------- me gusta de TikTok ----------
+    // Una ventana con TikTok (tu sesión queda guardada en data\tiktok-web, aparte del resto). Petalwave abre tu perfil,
+    // toca la pestaña "Me gusta" y baja hasta el final; ui\tiktok-page.js lee la lista tal como la carga la página
+    // y manda solo video + canción + artista. La contraseña la escribís en la página de TikTok: Petalwave no la ve.
+    static bool tiktokOpen;
+    static CoreWebView2Environment tiktokEnv;
+    static async void ShowTikTok(Form owner, string data, Action<string> send, bool logout)
+    {
+        if (tiktokOpen) return;
+        tiktokOpen = true;
+        var f = new Form
+        {
+            Text = "Me gusta de TikTok — petalwave (iniciá sesión si te lo pide)",
+            Size = new Size(560, 820), StartPosition = FormStartPosition.CenterParent,
+            BackColor = Color.White, Icon = owner.Icon, MinimizeBox = true, ShowInTaskbar = true,
+        };
+        var w = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.White };
+        f.Controls.Add(w);
+        bool finished = false, driving = false;
+        DateTime lastProfile = DateTime.MinValue;
+        Action<string> finish = (why) =>
+        {
+            if (finished) return;
+            finished = true;
+            send("tiktok:" + why);
+            try { f.BeginInvoke((Action)(() => f.Close())); } catch { }
+        };
+        f.FormClosed += (s, e) => { tiktokOpen = false; if (!finished) { finished = true; send("tiktok:cancel"); } };
+        f.Show(owner);
+        try
+        {
+            if (tiktokEnv == null) tiktokEnv = await CoreWebView2Environment.CreateAsync(null, Path.Combine(data, "tiktok-web"));
+            await w.EnsureCoreWebView2Async(tiktokEnv);
+            var c = w.CoreWebView2;
+            c.Settings.AreDevToolsEnabled = false;
+            c.Settings.IsPasswordAutosaveEnabled = false;
+            c.Settings.IsGeneralAutofillEnabled = false;
+            if (logout) c.CookieManager.DeleteAllCookies();
+            c.NewWindowRequested += (a, b) => { b.Handled = true; c.Navigate(b.Uri); };
+            var page = File.ReadAllText(Path.Combine(Launcher.AppDir, "ui", "tiktok-page.js"));
+            await c.AddScriptToExecuteOnDocumentCreatedAsync(page);
+            c.WebMessageReceived += (a, b) =>
+            {
+                string m; try { m = b.TryGetWebMessageAsString(); } catch { return; }
+                if (string.IsNullOrEmpty(m) || m.Length > 4000000) return;
+                Uri src; if (!Uri.TryCreate(c.Source, UriKind.Absolute, out src) || !src.Host.EndsWith("tiktok.com")) return;
+                send("tiktok:data:" + m);
+                if (m.Contains("\"k\":\"end\"") || (m.Contains("\"k\":\"items\"") && m.Contains("\"more\":false"))) finish("done");
+                else if (m.Contains("\"k\":\"notab\"")) finish("notab");
+            };
+            c.NavigationCompleted += async (a, b) =>
+            {
+                if (finished) return;
+                Uri u; if (!Uri.TryCreate(c.Source, UriKind.Absolute, out u) || !u.Host.EndsWith("tiktok.com")) return;
+                var path = u.AbsolutePath;
+                if (path.StartsWith("/@") && !driving)
+                {
+                    driving = true;
+                    f.Text = "Me gusta de TikTok — leyendo tu lista… (dejá la ventana abierta)";
+                    try { await c.ExecuteScriptAsync("window.__pwDrive&&window.__pwDrive()"); } catch { }
+                }
+                else if (!path.StartsWith("/@") && !path.Contains("login") && !path.Contains("signup") && (DateTime.Now - lastProfile).TotalSeconds > 8)
+                {
+                    lastProfile = DateTime.Now;
+                    // ¿hay sesión? (sin sesión, /profile manda al inicio: hay que ir a iniciar sesión y esperar ahí)
+                    bool logged = false;
+                    try { foreach (var ck in await c.CookieManager.GetCookiesAsync("https://www.tiktok.com")) if (ck.Name == "sessionid" || ck.Name == "sid_tt") logged = true; } catch { }
+                    if (logged) c.Navigate("https://www.tiktok.com/profile");
+                    else { f.Text = "Me gusta de TikTok — iniciá sesión (Petalwave no ve tu contraseña)"; c.Navigate("https://www.tiktok.com/login?redirect_url=https%3A%2F%2Fwww.tiktok.com%2Fprofile"); }
+                }
+            };
+            c.Navigate("https://www.tiktok.com/profile");
+        }
+        catch (Exception ex)
+        {
+            Launcher.Trace("tiktok ERROR " + ex);
+            send("tiktok:err:" + ex.Message);
+            finished = true; f.Close();
+        }
+    }
+
     public static void Run(string url, string data)
     {
         Application.EnableVisualStyles();
@@ -664,6 +745,7 @@ static class AppWindow
                             form.BeginInvoke((Action)(() => send("picked:" + id + ":" + PickFolder(form, title))));
                         }
                         else if (m == "login") form.BeginInvoke((Action)(() => ShowLogin(form, env, send)));
+                        else if (m == "tiktok" || m == "tiktok:logout") form.BeginInvoke((Action)(() => ShowTikTok(form, data, send, m == "tiktok:logout")));
                         // la interfaz pide cerrar (p. ej. para instalar una actualización): cierre normal
                         else if (m == "quit") form.BeginInvoke((Action)(() => { quitting = true; form.Close(); }));
                         else if (m == "tray:1" || m == "tray:0") toTray = m == "tray:1";

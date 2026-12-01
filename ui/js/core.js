@@ -161,6 +161,7 @@ function hostMsg(m) {
   else if (m.startsWith('upd:')) bus.emit('host:upd', m.slice(4));
   else if (m.startsWith('go:')) bus.emit('host:go', m.slice(3));
   else if (m.startsWith('nstate:')) bus.emit('host:nstate', m.slice(7));
+  else if (m.startsWith('tiktok:')) bus.emit('host:tiktok', m.slice(7));
 }
 if (wv) wv.addEventListener('message', (e) => hostMsg(e.data));
 window.__pwHost = hostMsg;   // Android manda los mensajes por acá
@@ -168,9 +169,12 @@ export const host = {
   native: !!wv,
   // iniciar sesión con Google: ventana de petalwave.exe (WebView2) o de la app de Android
   canLogin: !!wv || !!(nat && nat.login),
+  // me gusta de TikTok con tu cuenta: ventana de TikTok de petalwave.exe o de la app de Android
+  canTikTok: !!wv || !!(nat && nat.tiktok),
   send(msg) {
     if (wv) wv.postMessage(msg);
     else if (nat && msg === 'login' && nat.login) nat.login();
+    else if (nat && (msg === 'tiktok' || msg === 'tiktok:logout') && nat.tiktok) nat.tiktok(msg === 'tiktok:logout');
   },
   async pickFolder(title = 'Elegí una carpeta') {
     if (wv) return new Promise((ok) => { const id = String(++reqN); pending.set(id, ok); wv.postMessage(`pick:${id}:${title}`); });

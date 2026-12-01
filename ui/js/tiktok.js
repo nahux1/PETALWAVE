@@ -3,7 +3,7 @@
 // 2) el servidor dice qué canción suena en cada video (yt-dlp lee la información, no baja nada; los "sonidos originales" se saltean)
 // 3) cada canción se busca en YouTube Music (o se usa tu archivo si ya la tenés) y van a la playlist "TikTok ♥"
 // Volver a importar suma solo lo nuevo: cada video se consulta una sola vez.
-import { $, api, esc, modal, toast, norm, P, local } from './core.js';
+import { $, api, esc, modal, toast, norm, P, local, bus, host } from './core.js';
 import { D, plOp, remoteTrack } from './data.js';
 
 // ---------- leer la exportación ----------
@@ -91,7 +91,7 @@ async function findSong(m) {
 
 // ---------- importar ----------
 let job = null;
-async function run(ids, { like }) {
+async function run(ids, { like, known }) {
   job = { total: ids.length, done: 0, found: 0, original: 0, gone: 0, miss: [], stop: false };
   const seen = new Set(local.get('pw-tiktok-done', []));   // videos ya importados en otra vuelta
   const todo = ids.filter((id) => !seen.has(id));
@@ -101,7 +101,10 @@ async function run(ids, { like }) {
   for (let i = 0; i < todo.length && !job.stop; i += 6) {
     const batch = todo.slice(i, i + 6);
     let items = [];
-    try { items = (await api.post('/api/tiktok/music', { ids: batch })).items || []; } catch (e) { job.error = e.message; break; }
+    // los que vinieron de tu cuenta ya traen la canción; los del archivo se consultan
+    const ask = batch.filter((id) => !(known && known.has(id)));
+    if (ask.length) { try { items = (await api.post('/api/tiktok/music', { ids: ask })).items || []; } catch (e) { job.error = e.message; break; } }
+    if (known) for (const id of batch) if (known.has(id)) items.push({ id, ...known.get(id) });
     for (const it of items) {
       job.done++;
       if (it.error) { if (/no se pudo|ERROR/i.test(it.error)) job.fail = (job.fail || 0) + 1; continue; }
@@ -136,13 +139,54 @@ function paint() {
     ${job.finished && job.miss.length ? `<details><summary>${job.miss.length} no se encontraron</summary><div class="m">${job.miss.slice(0, 60).map(esc).join('<br>')}</div></details>` : ''}`;
 }
 
+// ---------- sincronizar con tu cuenta (sin bajar tus datos) ----------
+// Petalwave abre TikTok en una ventana propia (iniciás sesión vos, una vez), toca la pestaña "Me gusta" de tu perfil
+// y la lee tal como la carga la página (ui/tiktok-page.js). Cada video ya viene con su canción.
+let live = null;
+export const canSyncTikTok = () => !!host.canTikTok;
+export function syncTikTok(opts = {}) {
+  if (!host.canTikTok) return toast('esto funciona en la app de Petalwave (PC o Android)', { kind: 'warn' });
+  if (live || (job && !job.finished)) return toast('ya se está sincronizando', { ms: 1600 });
+  live = { known: new Map(), order: [], like: !!opts.like, tab: false };
+  P.set('tiktokLast', Date.now());
+  host.send(opts.logout ? 'tiktok:logout' : 'tiktok');
+  toast('🎵 TikTok: abriendo tu perfil…', { sub: 'si te pide, iniciá sesión en la ventana de TikTok', ms: 4000 });
+}
+bus.on('host:tiktok', (m) => {
+  if (!live) return;
+  if (m.startsWith('data:')) {
+    let o = null; try { o = JSON.parse(m.slice(5)); } catch {}
+    if (!o) return;
+    if (o.k === 'tab') live.tab = true;
+    if (o.k === 'items') for (const it of o.items || []) {
+      if (!it.id || live.known.has(it.id)) continue;
+      const track = String(it.t || '').trim();
+      live.known.set(it.id, { track, artists: String(it.a || '').split(/,\s*|\s+&\s+/).filter(Boolean), original: !!it.o || !track || /^(original sound|sonido original|som original|son original)/i.test(track) });
+      live.order.push(it.id);
+    }
+    const s = $('#ttLive'); if (s) s.textContent = `leyendo tu lista de me gusta… ${live.order.length} videos`;
+    return;
+  }
+  const L = live; live = null;
+  if (m === 'cancel' && !L.order.length) return toast('sincronización de TikTok cancelada', { ms: 1800 });
+  if (m.startsWith('err:')) return toast('no se pudo abrir TikTok', { sub: m.slice(4), kind: 'warn' });
+  if (!L.order.length) return toast('no encontré tus me gusta de TikTok', { sub: L.tab ? 'tu lista está vacía' : 'iniciá sesión en la ventana y probá de nuevo', kind: 'warn', ms: 4000 });
+  run(L.order, { like: L.like, known: L.known });
+});
+
 export async function openTikTok() {
   const running = job && !job.finished;
   await modal({
     title: 'Me gusta de TikTok',
     wide: true,
     html: `<div class="tt-box">
-      <p>Las canciones de los videos que te gustaron en TikTok van a la playlist <b>TikTok ♥</b>. Los videos con <i>sonido original</i> se saltean.</p>
+      <p>Las canciones de los videos que te gustaron en TikTok van a la playlist <b>TikTok ♥</b>. Los videos con <i>sonido original</i> se saltean. Al volver a sincronizar se suma solo lo nuevo.</p>
+      ${host.canTikTok ? `<div class="tt-sync"><button class="go" id="ttSync">sincronizar con mi cuenta de TikTok</button>
+        <span class="m">Se abre TikTok en una ventana: iniciás sesión vos (una sola vez) y Petalwave lee tu pestaña «Me gusta».</span>
+        <span class="m" id="ttLive"></span>
+        <label class="cfrow"><span>sincronizar solo una vez por día al abrir Petalwave</span><input type="checkbox" id="ttAuto" ${P.get('tiktokAuto') ? 'checked' : ''}></label>
+        <button class="cb sm" id="ttOut">cerrar sesión de TikTok en Petalwave</button></div>
+      <details class="tt-alt"><summary>o con tu archivo de datos de TikTok</summary>` : ''}
       <ol class="m">
         <li>En TikTok: <b>Perfil → ☰ → Ajustes y privacidad → Cuenta → Descargar tus datos</b>.</li>
         <li>Elegí formato <b>JSON</b> y pedí los datos. TikTok tarda un rato en prepararlos.</li>
@@ -151,6 +195,7 @@ export async function openTikTok() {
       <label class="cb tt-file">elegir archivo de TikTok (.zip, .json o .txt)<input type="file" id="ttFile" accept=".zip,.json,.txt" hidden></label>
       <div class="m" style="margin:10px 0 4px">o pegá links de videos de TikTok:</div>
       <textarea id="ttLinks" rows="3" style="width:100%" placeholder="https://www.tiktok.com/@…/video/…"></textarea>
+      ${host.canTikTok ? '</details>' : ''}
       <label class="cfrow"><span>también darles ♥ en Petalwave</span><input type="checkbox" id="ttLike"></label>
       <div id="ttProg"></div>
       <p class="m">Tu archivo se lee en tu equipo y no se sube a ningún lado. Solo se consulta en TikTok qué canción suena en cada video.</p>
@@ -168,9 +213,22 @@ export async function openTikTok() {
         catch (err) { toast('no pude leer el archivo', { sub: err.message, kind: 'warn' }); }
       };
       box.querySelector('#ttLinks').onchange = (e) => start([...new Set(idsIn(e.target.value))]);
+      const sy = box.querySelector('#ttSync');
+      if (sy) {
+        sy.onclick = () => syncTikTok({ like: box.querySelector('#ttLike').checked });
+        box.querySelector('#ttOut').onclick = () => { if (live) return; syncTikTok({ logout: true }); };
+        box.querySelector('#ttAuto').onchange = (e) => P.set('tiktokAuto', e.target.checked);
+      }
     },
     actions: [{ label: running ? 'cerrar (sigue en segundo plano)' : 'cerrar', value: null }, { label: 'detener', fn: () => { if (job) job.stop = true; return false; } }],
   });
 }
 export const _readExport = readExport;
 export const _likesFromJson = likesFromJson;
+
+// sincronizar solo, una vez por día, si lo pediste (abre la ventana de TikTok un ratito)
+export function initTikTok() {
+  if (!P.get('tiktokAuto') || !host.canTikTok) return;
+  if (Date.now() - (+P.get('tiktokLast') || 0) < 20 * 3600e3) return;
+  setTimeout(() => syncTikTok({}), 25000);
+}

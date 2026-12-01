@@ -25,6 +25,7 @@ import { initCast } from './cast.js';
 import { initDj } from './dj.js';
 import { initGenCovers } from './gencover.js';
 import { initMap } from './musicmap.js';
+import { initTikTok } from './tiktok.js';
 import { renderHome, initHome } from './home.js';
 import { renderExplore, initExplore } from './explore.js';
 import { initGsearch, open as openSearch } from './gsearch.js';
@@ -414,6 +415,7 @@ async function boot() {
   initDj();
   initGenCovers();
   initMap();
+  initTikTok();
   initHome();
   initExplore();
   initAdapt();
