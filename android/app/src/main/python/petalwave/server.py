@@ -978,6 +978,102 @@ def lyrics(tid, meta):
     return res or {"none": True, "online": True, "ytm": True, "ytId": bool(t.get("ytId"))}
 
 
+# ======================= TikTok =======================
+# qué canción suena en cada video que te gustó (la lista de videos la lee la interfaz de tu exportación de datos de TikTok).
+# yt-dlp lee solo la información, no baja nada. Los "sonidos originales" no son canciones y se saltean.
+TIKTOK = None
+TT_ORIGINAL = re.compile(r"^(original sound|sonido original|som original|son original|suono originale|originalton|оригинальный звук|オリジナル楽曲|原声)", re.I)
+TT_LOCK = threading.Semaphore(2)
+
+
+def tiktok_url(x):
+    s = str(x or "").strip()
+    if re.fullmatch(r"\d{8,25}", s):
+        return s, "https://www.tiktok.com/@_/video/" + s
+    m = re.fullmatch(r"https://(?:vm|vt)\.tiktok\.com/([\w-]{5,20})/?", s)
+    if m:
+        return "v" + m.group(1), s
+    return None, None
+
+
+TT_UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36"
+
+
+def _json_obj_at(h, i):
+    """el objeto JSON que empieza en h[i] (con llaves balanceadas, respetando los textos)"""
+    d, s, e = 0, False, False
+    for k in range(i, min(len(h), i + 20000)):
+        c = h[k]
+        if s:
+            if e:
+                e = False
+            elif c == "\\":
+                e = True
+            elif c == '"':
+                s = False
+        elif c == '"':
+            s = True
+        elif c == "{":
+            d += 1
+        elif c == "}":
+            d -= 1
+            if d == 0:
+                return json.loads(h[i:k + 1])
+    return None
+
+
+def tiktok_one(x):
+    # en el teléfono no hay yt-dlp con "imitación de navegador", así que se lee la página del video
+    # (la versión para celulares trae la canción del video en sus datos)
+    key, url = tiktok_url(x)
+    if not key:
+        return {"id": str(x), "error": "link no válido"}
+    c = TIKTOK.data.get(key)
+    if c:
+        return dict(c, id=str(x))
+    with TT_LOCK:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": TT_UA, "Accept-Language": "es-AR,es;q=0.9,en;q=0.8"})
+            with urllib.request.urlopen(req, timeout=25) as r:
+                h = r.read(3_000_000).decode("utf-8", "replace")
+        except Exception as e:  # noqa: BLE001
+            return {"id": str(x), "error": "no se pudo leer: " + str(e)[:120]}
+    i = h.find('"music":{')
+    mu = None
+    if i >= 0:
+        try:
+            mu = _json_obj_at(h, i + 8)
+        except Exception:  # noqa: BLE001
+            mu = None
+    if not mu:
+        if re.search(r'"statusCode":(10204|10216|10222|10101)', h):
+            TIKTOK.data[key] = {"gone": True}
+            TIKTOK.save()
+            return {"id": str(x), "gone": True}
+        return {"id": str(x), "error": "no se pudo leer la canción del video"}
+    track = str(mu.get("title") or "").strip()
+    arts = [a.strip() for a in re.split(r",\s*|\s+&\s+", str(mu.get("authorName") or "")) if a.strip()][:6]
+    out = {"track": track, "artists": arts, "album": str(mu.get("album") or ""),
+           "original": (not track) or bool(mu.get("original")) or bool(TT_ORIGINAL.match(track)), "video": ""}
+    TIKTOK.data[key] = out
+    TIKTOK.save()
+    return dict(out, id=str(x))
+
+
+def tiktok_music(ids):
+    ids = list(ids or [])[:12]
+    out = [None] * len(ids)
+
+    def work(i, x):
+        out[i] = tiktok_one(x)
+    ths = [threading.Thread(target=work, args=(i, x)) for i, x in enumerate(ids)]
+    for t in ths:
+        t.start()
+    for t in ths:
+        t.join()
+    return out
+
+
 # ======================= radios y podcasts =======================
 # /cast/<clave>: audio o imagen de una radio o un capítulo. La interfaz registra antes qué dirección va con cada clave
 # (no es un proxy abierto). Los capítulos guardados (data/podcasts) se sirven del disco y suenan sin internet.
@@ -1972,6 +2068,8 @@ class H(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/cast/([a-z0-9]{6,24})", p)
         if m:
             return self.cast_serve(m.group(1))
+        if p == "/api/tiktok/music" and M == "POST":
+            return self.send_json(200, {"items": tiktok_music(self.body().get("ids"))})
         if p == "/api/cast/reg" and M == "POST":
             return self.send_json(200, {"ok": cast_reg(self.body().get("items"))})
         if p == "/api/cast/fetch":
@@ -2212,7 +2310,7 @@ httpd = None
 
 def start(data_dir, music_dir, video_dir, version="0.0.0", port=37373, scan_dirs=None, token=""):
     """la llama MainActivity (Kotlin) al abrir la app; devuelve cuando el servidor ya escucha"""
-    global S, LIB, ST, PL, DL, httpd, APP_VERSION, TOKEN, TASTE, AUDD, CAST
+    global S, LIB, ST, PL, DL, httpd, APP_VERSION, TOKEN, TASTE, AUDD, CAST, TIKTOK
     if httpd:
         return port
     APP_VERSION = version
@@ -2237,6 +2335,7 @@ def start(data_dir, music_dir, video_dir, version="0.0.0", port=37373, scan_dirs
     TASTE = JsonStore(os.path.join(data_dir, "taste.json"), lambda: {"events": []})
     AUDD = JsonStore(os.path.join(data_dir, "audd.json"), lambda: {"token": ""})
     CAST = JsonStore(os.path.join(data_dir, "cast.json"), lambda: {"urls": {}})
+    TIKTOK = JsonStore(os.path.join(data_dir, "tiktok.json"), dict)
     for f in os.listdir(cast_dir()):   # restos de descargas cortadas
         if f.endswith(".part"):
             try:

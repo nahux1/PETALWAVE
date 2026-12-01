@@ -45,6 +45,7 @@ import { renderHistory } from './history.js';
 import { rules, ruleById, ruleTracks, editRule, removeRule } from './ruleplaylists.js';
 import { recognizedHistory } from './recognize.js';
 import { renderMap, mapLeave } from './musicmap.js';
+import { openTikTok } from './tiktok.js';
 import { recordNav } from './adapt.js';
 import { renderCast, castMenu, castLeave } from './cast.js';
 import { findDupes, bestOf, whyBest, onlineTwins } from './tidy.js';
@@ -679,6 +680,7 @@ export function initLibrary() {
     const b = e.target.closest('button'); if (!b) return;
     if (b.id === 'bNewPl') return newPlaylist();
     if (b.id === 'bRulePl') return openRuleEditor();
+    if (b.id === 'bTikTok') return openTikTok();
     if (b.id === 'bRecognized') return recognizedHistory();
     if (b.dataset.rule) return go({ type: 'rule', key: b.dataset.rule });
     if (b.id === 'bImpPl') return importDialog((p) => go({ type: 'pl', key: p.id }));

@@ -1,0 +1,176 @@
+// Me gusta de TikTok → Petalwave: de los videos que te gustaron en TikTok, las canciones que suenan en ellos.
+// 1) se lee TU exportación de datos de TikTok (el .zip tal como lo bajás, el .json o "Like List.txt"), o links pegados
+// 2) el servidor dice qué canción suena en cada video (yt-dlp lee la información, no baja nada; los "sonidos originales" se saltean)
+// 3) cada canción se busca en YouTube Music (o se usa tu archivo si ya la tenés) y van a la playlist "TikTok ♥"
+// Volver a importar suma solo lo nuevo: cada video se consulta una sola vez.
+import { $, api, esc, modal, toast, norm, P, local } from './core.js';
+import { D, plOp, remoteTrack } from './data.js';
+
+// ---------- leer la exportación ----------
+// .zip: se busca adentro el JSON de datos o "Like List.txt" (se descomprime en el navegador, sin subir nada)
+async function unzip(buf) {
+  const v = new DataView(buf), u8 = new Uint8Array(buf), out = [];
+  let e = buf.byteLength - 22;
+  while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('el .zip está dañado');
+  let n = v.getUint16(e + 10, true), off = v.getUint32(e + 16, true);
+  while (n--) {
+    if (v.getUint32(off, true) !== 0x02014b50) break;
+    const method = v.getUint16(off + 10, true), csize = v.getUint32(off + 20, true), nlen = v.getUint16(off + 28, true), xlen = v.getUint16(off + 30, true), clen = v.getUint16(off + 32, true), lho = v.getUint32(off + 42, true);
+    const name = new TextDecoder().decode(u8.subarray(off + 46, off + 46 + nlen));
+    off += 46 + nlen + xlen + clen;
+    if (!/\.(json|txt)$/i.test(name) || !/like|user_data/i.test(name)) continue;
+    const start = lho + 30 + v.getUint16(lho + 26, true) + v.getUint16(lho + 28, true), data = u8.subarray(start, start + csize);
+    let txt;
+    if (method === 0) txt = new TextDecoder().decode(data);
+    else if (method === 8) txt = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+    else continue;
+    out.push({ name, txt });
+  }
+  return out;
+}
+const ID_RE = /(?:\/video\/|\/v\/|item_id=)(\d{8,25})|https:\/\/(?:vm|vt)\.tiktok\.com\/[\w-]{5,20}\/?/g;
+function idsIn(text) {
+  const out = [];
+  for (const m of String(text).matchAll(ID_RE)) out.push(m[1] || m[0].replace(/\/?$/, '/'));
+  return out;
+}
+// del JSON de TikTok, solo la lista de "me gusta" (no el historial de lo que viste)
+function likesFromJson(j) {
+  const found = [];
+  const walk = (o, inLikes) => {
+    if (!o || typeof o !== 'object') return;
+    if (Array.isArray(o)) { for (const x of o) walk(x, inLikes); return; }
+    for (const [k, val] of Object.entries(o)) {
+      const isLikes = inLikes || /^(like list|likes|liked videos?|itemfavoritelist)$/i.test(k.trim()) && !/favorite videos/i.test(k);
+      if (isLikes && typeof val === 'string') found.push(...idsIn(val));
+      else walk(val, isLikes);
+    }
+  };
+  walk(j, false);
+  return found;
+}
+export async function readExport(file) {
+  const name = file.name || '';
+  let parts;
+  if (/\.zip$/i.test(name)) parts = await unzip(await file.arrayBuffer());
+  else parts = [{ name, txt: await file.text() }];
+  const ids = [];
+  for (const p of parts) {
+    const t = p.txt.replace(/^﻿/, '');
+    if (/\.json$/i.test(p.name) || /^\s*[{[]/.test(t)) { try { ids.push(...likesFromJson(JSON.parse(t))); continue; } catch {} }
+    // texto: si es la exportación completa en .txt, solo la parte de "Like List"
+    const sec = /like list/i.test(t) && /browsing history|watch history/i.test(t) ? (t.split(/\n(?=[^\n]*(?:Like List))/i)[1] || '').split(/\n\s*\n(?=[A-Z][^\n]{2,40}\n)/)[0] : t;
+    ids.push(...idsIn(sec));
+  }
+  return [...new Set(ids)];
+}
+
+// ---------- buscar la canción ----------
+function score(want, r) {
+  const wt = norm(want.track).replace(/\(.*?\)|\[.*?\]/g, '').trim(), wa = norm(want.artists[0] || '');
+  const rt = norm(r.title), ra = norm((r.artists || []).join(' '));
+  let s = 0;
+  if (rt === wt) s += 5; else if (wt && (rt.includes(wt) || wt.includes(rt))) s += 3;
+  if (wa && (ra.includes(wa) || wa.includes(ra.split(' ')[0] || '~'))) s += 4;
+  if (/sped|slowed|8d|nightcore|karaoke|instrumental|cover/i.test(r.title) && !/sped|slowed|8d|nightcore|karaoke|instrumental|cover/i.test(want.track)) s -= 2;
+  return s;
+}
+async function findSong(m) {
+  // las versiones "sped up"/"slowed" de TikTok: se busca también la canción original
+  const q = `${m.artists[0] || ''} ${m.track}`.trim();
+  let best = null;
+  for (const filter of ['songs', 'videos']) {
+    let items = [];
+    try { items = (await api.get(`/api/ytm/search?filter=${filter}&q=${encodeURIComponent(q)}`)).items || []; } catch {}
+    for (const r of items.slice(0, 8)) { if (!r.videoId) continue; const s = score(m, r); if (!best || s > best.s) best = { s, r }; }
+    if (best && best.s >= 8) break;
+  }
+  return best && best.s >= 5 ? best.r : null;
+}
+
+// ---------- importar ----------
+let job = null;
+async function run(ids, { like }) {
+  job = { total: ids.length, done: 0, found: 0, original: 0, gone: 0, miss: [], stop: false };
+  const seen = new Set(local.get('pw-tiktok-done', []));   // videos ya importados en otra vuelta
+  const todo = ids.filter((id) => !seen.has(id));
+  job.total = todo.length; job.skipped = ids.length - todo.length;
+  paint();
+  const songs = [], songIds = new Set();
+  for (let i = 0; i < todo.length && !job.stop; i += 6) {
+    const batch = todo.slice(i, i + 6);
+    let items = [];
+    try { items = (await api.post('/api/tiktok/music', { ids: batch })).items || []; } catch (e) { job.error = e.message; break; }
+    for (const it of items) {
+      job.done++;
+      if (it.error) { if (/no se pudo|ERROR/i.test(it.error)) job.fail = (job.fail || 0) + 1; continue; }
+      seen.add(it.id);
+      if (it.gone) { job.gone++; continue; }
+      if (it.original) { job.original++; continue; }
+      const r = await findSong(it);
+      if (!r) { job.miss.push(`${it.track} — ${(it.artists || []).join(', ')}`); continue; }
+      const id = r.local || remoteTrack(r).id;
+      if (!songIds.has(id)) { songIds.add(id); songs.push(id); job.found++; }
+    }
+    local.set('pw-tiktok-done', [...seen].slice(-20000));
+    paint();
+  }
+  // a la playlist "TikTok ♥" (la misma cada vez)
+  if (songs.length) {
+    let pid = P.get('tiktokPl');
+    if (!pid || !D.playlists.some((p) => p.id === pid)) { const p = await plOp({ create: { name: 'TikTok ♥', tracks: [] } }); pid = p.id; P.set('tiktokPl', pid); }
+    await plOp({ id: pid, add: songs });
+    if (like) for (const id of songs) { try { await api.post('/api/playlists', { like: { id, on: true } }); } catch {} }
+  }
+  job.finished = true; paint();
+  toast(`TikTok ♥: ${songs.length} canciones nuevas`, { sub: job.miss.length ? `${job.miss.length} no se encontraron en YouTube Music` : 'listas en la playlist «TikTok ♥»', ms: 4000 });
+}
+function paint() {
+  const b = $('#ttProg'); if (!b || !job) return;
+  const pct = job.total ? Math.round((job.done / job.total) * 100) : 100;
+  b.innerHTML = `<div class="ttbar"><i style="width:${pct}%"></i></div>
+    <div class="m">${job.finished ? 'listo' : 'revisando videos…'} ${job.done} de ${job.total}${job.skipped ? ` (${job.skipped} ya importados antes)` : ''}</div>
+    <div>♪ <b>${job.found}</b> canciones · ${job.original} con sonido original · ${job.gone} videos borrados${job.fail ? ` · ${job.fail} no se pudieron leer` : ''}</div>
+    ${job.error ? `<div class="m">error: ${esc(job.error)}</div>` : ''}
+    ${job.finished && job.miss.length ? `<details><summary>${job.miss.length} no se encontraron</summary><div class="m">${job.miss.slice(0, 60).map(esc).join('<br>')}</div></details>` : ''}`;
+}
+
+export async function openTikTok() {
+  const running = job && !job.finished;
+  await modal({
+    title: 'Me gusta de TikTok',
+    wide: true,
+    html: `<div class="tt-box">
+      <p>Las canciones de los videos que te gustaron en TikTok van a la playlist <b>TikTok ♥</b>. Los videos con <i>sonido original</i> se saltean.</p>
+      <ol class="m">
+        <li>En TikTok: <b>Perfil → ☰ → Ajustes y privacidad → Cuenta → Descargar tus datos</b>.</li>
+        <li>Elegí formato <b>JSON</b> y pedí los datos. TikTok tarda un rato en prepararlos.</li>
+        <li>En la pestaña <b>Descargar datos</b>, bajá el archivo y elegilo acá (el .zip tal cual).</li>
+      </ol>
+      <label class="cb tt-file">elegir archivo de TikTok (.zip, .json o .txt)<input type="file" id="ttFile" accept=".zip,.json,.txt" hidden></label>
+      <div class="m" style="margin:10px 0 4px">o pegá links de videos de TikTok:</div>
+      <textarea id="ttLinks" rows="3" style="width:100%" placeholder="https://www.tiktok.com/@…/video/…"></textarea>
+      <label class="cfrow"><span>también darles ♥ en Petalwave</span><input type="checkbox" id="ttLike"></label>
+      <div id="ttProg"></div>
+      <p class="m">Tu archivo se lee en tu equipo y no se sube a ningún lado. Solo se consulta en TikTok qué canción suena en cada video.</p>
+    </div>`,
+    onOpen: (box) => {
+      paint();
+      const start = (ids) => {
+        if (job && !job.finished) return toast('ya se están importando', { ms: 1600 });
+        if (!ids.length) return toast('no encontré videos que te gustaron en ese archivo', { sub: 'elegí el .zip o el .json de "Descargar tus datos"', kind: 'warn', ms: 3500 });
+        run(ids, { like: box.querySelector('#ttLike').checked });
+      };
+      box.querySelector('#ttFile').onchange = async (e) => {
+        const f = e.target.files[0]; if (!f) return;
+        try { const ids = await readExport(f); toast(`${ids.length} videos que te gustaron`, { ms: 1800 }); start(ids); }
+        catch (err) { toast('no pude leer el archivo', { sub: err.message, kind: 'warn' }); }
+      };
+      box.querySelector('#ttLinks').onchange = (e) => start([...new Set(idsIn(e.target.value))]);
+    },
+    actions: [{ label: running ? 'cerrar (sigue en segundo plano)' : 'cerrar', value: null }, { label: 'detener', fn: () => { if (job) job.stop = true; return false; } }],
+  });
+}
+export const _readExport = readExport;
+export const _likesFromJson = likesFromJson;

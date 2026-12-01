@@ -16,6 +16,7 @@ const { Updater } = require('./src/update');
 const { YTM } = require('./src/ytm');
 const { Streamer } = require('./src/stream');
 const { Spotify } = require('./src/spotify');
+const { TikTok } = require('./src/tiktok');
 const { Discord } = require('./src/discord');
 const { Remote, newToken } = require('./src/remote');
 const { Cast } = require('./src/cast');
@@ -89,6 +90,7 @@ const remote = new Remote({ port: +process.env.PW_REMOTE_PORT || 3738, mainPort:
 if (S.remote && S.remote.on && S.remote.token) remote.start(S.remote.token);
 if (S.discord && S.discordId) discord.configure(S.discordId);
 const spotify = new Spotify({ dataDir: DATA, port: PORT, ytm, broadcast });
+const tiktok = new TikTok({ dataDir: DATA, ytdlp: YTDLP });
 const callbackPage = (ok, msg) => `<!doctype html><meta charset="utf-8"><title>petalwave · Spotify</title>
 <body style="margin:0;height:100vh;display:grid;place-items:center;background:#0b0708;color:#ece6e6;font:15px 'JetBrains Mono',Consolas,monospace">
 <div style="text-align:center;max-width:520px;padding:30px;border:1.5px solid ${ok ? '#1db954' : '#d23a43'};border-radius:10px">
@@ -636,6 +638,11 @@ async function route(req, res) {
     catch (e) { ok = false; msg = String(e.message).replace(/[<>&]/g, ''); }
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     return res.end(callbackPage(ok, msg));
+  }
+  // TikTok: la canción de cada video (la lista de videos la lee la interfaz de tu exportación de datos)
+  if (p === '/api/tiktok/music' && M === 'POST') {
+    const b = await body();
+    return U.json(res, 200, { items: await tiktok.music(b.ids) });
   }
   if (p.startsWith('/api/spotify/')) {
     try {
