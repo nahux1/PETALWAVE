@@ -126,6 +126,7 @@ class TikTokActivity : Activity() {
         val path = u.path ?: ""
         if (path.startsWith("/@") && !driving) {
             driving = true
+            send("tiktok:user:" + path.substring(2).substringBefore('/'))
             title.text = "❀ Leyendo tus me gusta… (dejá esta pantalla abierta)"
             web.evaluateJavascript("window.__pwDrive&&window.__pwDrive()", null)
         } else if (!path.startsWith("/@") && !path.contains("login") && !path.contains("signup") && System.currentTimeMillis() - lastProfile > 8000) {

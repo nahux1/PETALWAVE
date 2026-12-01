@@ -54,6 +54,7 @@ export async function renderSettings() {
       <div id="cAudd"></div>
       <label class="cfrow"><span>usar mi sesión para descargar<span class="m">mejor calidad (Premium: AAC 256 kbps) y menos bloqueos</span></span><input type="checkbox" id="cDlSes" ${p.dlSession !== false ? 'checked' : ''}></label>
       <div class="cfrow"><span>Spotify<span class="m">se conecta aparte, en YouTube Music (3) → pestaña Spotify</span></span><button class="cb" id="cSpot">abrir</button></div>
+      <div class="cfrow"><span>TikTok<span class="m">${p.tiktokUser ? 'conectado como @' + esc(p.tiktokUser) + ' · tus me gusta van a la playlist TikTok ♥' : 'tus me gusta de TikTok a la playlist TikTok ♥ · en YouTube Music (3) → pestaña TikTok'}</span></span><button class="cb" id="cTikTok">${p.tiktokUser ? 'abrir' : 'conectar'}</button></div>
     </div>
     <div class="cfgsec"><h3>▶ reproducción</h3>
       <div class="cfrow"><span>fundido entre canciones${tip('Crossfade: la canción que termina baja mientras la siguiente sube. 0 = corte directo.')}<span class="m">segundos de crossfade</span></span><span><input type="range" min="0" max="10" step="0.5" value="${p.crossfade}" id="cXf"> <b id="cXfV">${p.crossfade} s</b></span></div>
@@ -248,6 +249,7 @@ export async function renderSettings() {
   loadStatus().then(paintAcc);
   $('#cDlSes').onchange = (e) => { P.set('dlSession', e.target.checked); const d = P.get('dl'); d.cookies = e.target.checked ? 'txt' : ''; P.save(); bus.emit('dl:prefs'); };
   $('#cSpot').onclick = () => { bus.emit('ws', 'sync'); document.querySelector('[data-yt="spotify"]')?.click(); };
+  $('#cTikTok').onclick = () => { bus.emit('ws', 'sync'); document.querySelector('[data-yt="tiktok"]')?.click(); };
   $('#cThumbs').onchange = (e) => { P.set('thumbs', e.target.checked); bus.emit('prefs', 'thumbs'); toast(e.target.checked ? 'carátulas livianas activadas' : 'carátulas en tamaño completo', { ms: 1600 }); };
   $('#cLayReset').onclick = () => { resetLayout(); resetCfgOrder(); const y = box.scrollTop; renderSettings().then(() => (box.scrollTop = y)); };
   $('#cLock').onchange = (e) => { P.set('layoutLock', e.target.checked); toast(e.target.checked ? 'ventanas bloqueadas' : 'ya podés mover las ventanas', { ms: 1500 }); };

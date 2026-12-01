@@ -474,6 +474,7 @@ static class AppWindow
                 if (path.StartsWith("/@") && !driving)
                 {
                     driving = true;
+                    send("tiktok:user:" + Uri.UnescapeDataString(path.Substring(2).Split('/')[0]));
                     f.Text = "Me gusta de TikTok — leyendo tu lista… (dejá la ventana abierta)";
                     try { await c.ExecuteScriptAsync("window.__pwDrive&&window.__pwDrive()"); } catch { }
                 }

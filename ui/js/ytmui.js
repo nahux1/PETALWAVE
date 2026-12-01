@@ -6,6 +6,7 @@ import { playList, current } from './player.js';
 import { cookieHelp } from './downloads.js';
 import { go } from './library.js';
 import { renderSpotify } from './spotui.js';
+import { renderTikTokTab } from './tiktok.js';
 
 let tab = 'search', status = null;
 let view = null;          // { kind, title, sub, thumb, items, back }
@@ -86,6 +87,7 @@ function renderBody(qv) {
   $$('#ytmTabs [data-yt]').forEach((b) => b.classList.toggle('on', b.dataset.yt === tab));
   if (tab === 'sync') return;
   if (tab === 'spotify') return renderSpotify(box);
+  if (tab === 'tiktok') return renderTikTokTab(box);
   let top = '';
   if (tab === 'search') {
     top = `<div class="ytm-search"><div class="search">${icon('search')}<input type="text" id="ytQ" placeholder="buscar en YouTube Music…" value="${esc(qv)}" spellcheck="false" autocomplete="off"></div>
