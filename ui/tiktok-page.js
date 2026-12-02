@@ -6,17 +6,20 @@
 (function () {
   if (window.__pwtt) return;
   window.__pwtt = 1;
+  // el canal con Petalwave se guarda ahora, antes de que la página de TikTok toque window.chrome o JSON
+  var WV = window.chrome && window.chrome.webview, AND = window.PetalwaveTikTok, STR = JSON.stringify, PARSE = JSON.parse;
   var post = function (o) {
     try {
-      var s = JSON.stringify(o);
-      if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(s);
-      else if (window.PetalwaveTikTok) window.PetalwaveTikTok.post(s);
+      var s = STR(o);
+      if (WV) WV.postMessage(s);
+      else if (AND) AND.post(s);
     } catch (e) {}
   };
+  post({ k: 'hola', u: location.pathname });
   var RE = /\/api\/favorite\/item_list/;
   var grab = function (t) {
     try {
-      var j = typeof t === 'string' ? JSON.parse(t) : t;
+      var j = typeof t === 'string' ? PARSE(t) : t;
       if (!j) return;
       var l = (j.itemList || []).map(function (it) {
         var m = it.music || {};
@@ -41,8 +44,9 @@
     return xs.apply(this, arguments);
   };
   window.__pwDrive = function () {
-    if (window.__pwDriving) return;
+    if (window.__pwDriving) return 'ya';
     window.__pwDriving = 1;
+    post({ k: 'drive', u: location.pathname });
     var n = 0, clicked = 0, lastH = 0, idle = 0;
     var iv = setInterval(function () {
       n++;
@@ -57,5 +61,6 @@
       if (h === lastH) idle++; else { idle = 0; lastH = h; }
       if (idle > 14) { clearInterval(iv); post({ k: 'end' }); }
     }, 1000);
+    return 'ok';
   };
 })();

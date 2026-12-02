@@ -504,7 +504,7 @@ static class AppWindow
                     driving = true;
                     send("tiktok:user:" + Uri.UnescapeDataString(path.Substring(2).Split('/')[0]));
                     f.Text = "Me gusta de TikTok — leyendo tu lista… (dejá la ventana abierta)";
-                    try { await c.ExecuteScriptAsync("window.__pwDrive&&window.__pwDrive()"); } catch { }
+                    try { Launcher.Trace("tiktok: recorrer → " + await c.ExecuteScriptAsync("typeof window.__pwDrive==='function'?window.__pwDrive():'sin script'")); } catch (Exception ex) { Launcher.Trace("tiktok: recorrer falló " + ex.Message); }
                 }
                 else if (!path.StartsWith("/@") && !path.Contains("login") && !path.Contains("signup") && (DateTime.Now - lastProfile).TotalSeconds > 8)
                 {
