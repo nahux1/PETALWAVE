@@ -1,5 +1,12 @@
 # petalwave — registro de cambios
 
+## 2.25.0 — me gusta de TikTok
+- **Con tu cuenta** (`build/Launcher.cs` `ShowTikTok`, `android/.../TikTokActivity.kt`): ventana de TikTok propia (PC: WebView2 con sesión en `tiktok-web`; Android: versión de computadora). Sin sesión espera en `/login`; las ventanitas de Google/Facebook/Apple se abren como ventanas reales (`NewWindowRequested` → `NewWindow`), así `window.opener` funciona. Con sesión: `/profile` → `/@usuario` → `__pwDrive()`.
+- **`ui/tiktok-page.js`** (compartido): engancha `fetch`/XHR de la página y, de `/api/favorite/item_list`, manda solo id + canción + artista + `original`. Guarda `chrome.webview`/`JSON` al cargar (TikTok los pisa). Toca `[data-e2e="liked-tab"]` y baja hasta que no crece en 15 s.
+- **Con el archivo de datos** (`ui/js/tiktok.js`): .zip (se descomprime en el navegador con `DecompressionStream`), .json (solo la lista de me gusta) o .txt; `/api/tiktok/music` (PC y Android) saca la canción de la página del video, con yt-dlp de respaldo en la PC; caché en `data/tiktok.json`.
+- Búsqueda en YouTube Music con puntaje (título, artista, versiones sped/slowed), usa tu archivo si ya la tenés; playlist fija `TikTok ♥` (`tiktokPl`); `pw-tiktok-done` evita repetir. Pestaña **tiktok** en YouTube Music, fila en *cuentas*, sincronización diaria opcional.
+- Probado con una cuenta real: 955 me gusta leídos, 74 canciones, 847 sonidos originales, 17 sin encontrar.
+
 ## 2.24.0 — mapa de tu música, DJ por tono, portadas generadas, playlists con reglas y volumen en dB
 - **Análisis v3** (`ui/js/dj.js`): a lo del 2.23 se suma la tonalidad y el timbre.
   - Tonalidad: cromagrama solo con los picos del espectro (FFT de 4096 a 11 kHz, ~180 ventanas, 80 Hz–2 kHz, peso `p^0.25/√f`) y perfiles de Krumhansl. Con progresiones de prueba (triángulo y diente de sierra): 12 de 12 bien. Con el peso logarítmico de antes daba la quinta.

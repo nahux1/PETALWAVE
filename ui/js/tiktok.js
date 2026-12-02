@@ -128,7 +128,7 @@ async function run(ids, { like, known }) {
   }
   job.finished = true; paint();
   P.set('tiktokLastN', songs.length); repaintPanel();
-  toast(`TikTok ♥: ${songs.length} canciones nuevas`, { sub: job.miss.length ? `${job.miss.length} no se encontraron en YouTube Music` : 'listas en la playlist «TikTok ♥»', ms: 4000 });
+  toast(`TikTok ♥: ${songs.length} canciones nuevas`, { sub: 'están en Biblioteca → mis playlists → TikTok ♥' + (job.miss.length ? ` · ${job.miss.length} no se encontraron` : ''), ms: 5000, action: songs.length ? { label: 'ver', fn: async () => { (await import('./library.js')).go({ type: 'pl', key: P.get('tiktokPl') }); bus.emit('ws', 'music'); } } : null });
 }
 function paint() {
   const b = $('#ttProg'); if (!b || !job) return;
@@ -188,6 +188,7 @@ function panelHtml() {
   return `<div class="tt-box">
     ${accountHtml()}
     <p class="m">Las canciones de los videos que te gustaron en TikTok van a la playlist <b>TikTok ♥</b>. Los videos con <i>sonido original</i> se saltean y cada vez se suma solo lo nuevo. ${host.canTikTok ? 'Se abre TikTok en una ventana: iniciás sesión vos (una sola vez, Petalwave no ve tu contraseña) y se lee tu pestaña «Me gusta».' : ''}</p>
+    <div class="tt-where"><span>📁</span> <b>Las canciones sincronizadas quedan en Biblioteca → mis playlists → TikTok ♥</b></div>
     <span class="m" id="ttLive"></span>
     ${host.canTikTok ? `<label class="cfrow"><span>sincronizar solo una vez por día al abrir Petalwave</span><input type="checkbox" id="ttAuto" ${P.get('tiktokAuto') ? 'checked' : ''}></label>` : ''}
     <label class="cfrow"><span>también darles ♥ en Petalwave</span><input type="checkbox" id="ttLike" ${P.get('tiktokLike') ? 'checked' : ''}></label>
