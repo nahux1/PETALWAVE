@@ -1,5 +1,9 @@
 # petalwave — registro de cambios
 
+## 2.25.1 — yt-dlp 2026.11.23
+- YouTube cambió el reproductor (`player e7620c75`): con yt-dlp 2026.10.26 fallaba la verificación JS (`a.addOnDisposeCallback is not a function`) y solo quedaban imágenes. Windows: `bin/yt-dlp.exe` 2026.11.23 (SHA-256 verificado contra `SHA2-256SUMS`). Android: `install("yt-dlp>=2026.11.23")`.
+- `tools/make-release.ps1` empaqueta `bin\yt-dlp.exe` del proyecto en vez del de WinGet (había quedado viejo).
+
 ## 2.25.0 — me gusta de TikTok
 - **Con tu cuenta** (`build/Launcher.cs` `ShowTikTok`, `android/.../TikTokActivity.kt`): ventana de TikTok propia (PC: WebView2 con sesión en `tiktok-web`; Android: versión de computadora). Sin sesión espera en `/login`; las ventanitas de Google/Facebook/Apple se abren como ventanas reales (`NewWindowRequested` → `NewWindow`), así `window.opener` funciona. Con sesión: `/profile` → `/@usuario` → `__pwDrive()`.
 - **`ui/tiktok-page.js`** (compartido): engancha `fetch`/XHR de la página y, de `/api/favorite/item_list`, manda solo id + canción + artista + `original`. Guarda `chrome.webview`/`JSON` al cargar (TikTok los pisa). Toca `[data-e2e="liked-tab"]` y baja hasta que no crece en 15 s.

@@ -34,8 +34,8 @@ android {
         applicationId = "com.petalwave.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 25
-        versionName = "1.20.0"
+        versionCode = 26
+        versionName = "1.20.1"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     signingConfigs {
@@ -72,7 +72,7 @@ chaquopy {
         version = "3.12"
         buildPython(System.getenv("PETALWAVE_BUILD_PYTHON") ?: "python")
         pip {
-            install("yt-dlp")
+            install("yt-dlp>=2026.11.23")   // YouTube cambia seguido: siempre una versión que resuelva su verificación
             install("ytmusicapi")
             install("mutagen")
         }
