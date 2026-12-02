@@ -26,7 +26,7 @@ Copy-Item 'C:\Program Files\nodejs\node.exe' "$out\runtime\node.exe"
 Copy-Item 'C:\Program Files\nodejs\LICENSE' "$out\licencias\node-LICENSE.txt" -ErrorAction SilentlyContinue
 
 # yt-dlp y ffmpeg (instalados con winget)
-Copy-Item "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\yt-dlp.yt-dlp_Microsoft.Winget.Source_8wekyb3d8bbwe\yt-dlp.exe" "$out\bin\yt-dlp.exe"
+Copy-Item "$src\bin\yt-dlp.exe" "$out\bin\yt-dlp.exe"   # el yt-dlp del proyecto (bin\): es el que se mantiene al día
 $ffd = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe" -Directory | Select-Object -First 1
 Copy-Item "$($ffd.FullName)\bin\ffmpeg.exe", "$($ffd.FullName)\bin\ffprobe.exe" "$out\bin"
 Get-ChildItem $ffd.FullName -File | Where-Object Name -match 'LICENSE|README' | ForEach-Object { Copy-Item $_.FullName "$out\licencias\ffmpeg-$($_.Name)" }
