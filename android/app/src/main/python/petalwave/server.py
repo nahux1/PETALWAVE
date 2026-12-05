@@ -676,10 +676,20 @@ _stream_lock = threading.Lock()
 
 def ydl_opts(extra=None):
     o = {"quiet": True, "no_warnings": True, "noprogress": True, "js_runtimes": {}, "socket_timeout": 20}
-    if os.path.exists(D["cookies"]):
+    extra = dict(extra or {})
+    if os.path.exists(D["cookies"]) and not extra.pop("_nocookies", False):
         o["cookiefile"] = D["cookies"]
-    o.update(extra or {})
+    o.update(extra)
     return o
+
+
+# Formas de pedirle el audio a YouTube, en orden. En Android no hay JavaScript para resolver los desafíos de
+# YouTube, y con la sesión de Google (cookies) yt-dlp usa clientes que los necesitan: ahí todo da "Requested
+# format is not available". Por eso primero se pide sin sesión (anda para casi todo) y la sesión queda para lo
+# que la exige (con restricción de edad, etc.).
+def yt_tries():
+    t = [{"_nocookies": True}] if os.path.exists(D["cookies"]) else []
+    return t + [{}, {"extractor_args": {"youtube": {"player_client": ["tv", "mweb", "web_safari"]}}}]
 
 
 def stream_cached(vid):
@@ -821,11 +831,19 @@ def stream_file(vid):
     import yt_dlp
     d = os.path.join(D["data"], "stream-cache")
     os.makedirs(d, exist_ok=True)
-    o = ydl_opts({"format": "bestaudio[ext=m4a]/bestaudio/best[acodec!=none]", "outtmpl": os.path.join(d, vid + ".%(ext)s"),
-                  "nopart": True, "fixup": "never", "updatetime": False})
-    with yt_dlp.YoutubeDL(o) as y:
-        y.download(["https://music.youtube.com/watch?v=" + vid])
+    err = None
+    for t in yt_tries():
+        o = ydl_opts(dict(t, format="bestaudio[ext=m4a]/bestaudio/best[acodec!=none]", outtmpl=os.path.join(d, vid + ".%(ext)s"),
+                          nopart=True, fixup="never", updatetime=False))
+        try:
+            with yt_dlp.YoutubeDL(o) as y:
+                y.download(["https://music.youtube.com/watch?v=" + vid])
+            break
+        except Exception as e:  # noqa: BLE001
+            err = e
     f = stream_cached(vid)
+    if not f and err:
+        raise RuntimeError(str(err)[:300])
     if not f:
         raise RuntimeError("YouTube no entregó el audio")
     stream_prune()
@@ -853,11 +871,9 @@ def resolve(vid, force=False):
 def _resolve(vid):
     import yt_dlp
     err = None
-    for alt in (None, {"youtube": {"player_client": ["tv", "mweb", "web_safari"]}}):
+    for t in yt_tries():
         try:
-            o = ydl_opts({"format": "bestaudio[ext=m4a]/bestaudio/best[acodec!=none]/best"})
-            if alt:
-                o["extractor_args"] = alt
+            o = ydl_opts(dict(t, format="bestaudio[ext=m4a]/bestaudio/best[acodec!=none]/best"))
             with yt_dlp.YoutubeDL(o) as y:
                 info = y.extract_info("https://music.youtube.com/watch?v=" + vid, download=False)
             url = info.get("url")
@@ -1434,7 +1450,7 @@ class Downloads:
         tmp = os.path.join(D["data"], "tmp", j["id"])
         os.makedirs(tmp, exist_ok=True)
         try:
-            alts = [None, {"youtube": {"player_client": ["tv", "mweb", "web_safari"]}}]
+            alts = yt_tries()
             last = None
             for a, alt in enumerate(alts):
                 try:
@@ -1456,8 +1472,7 @@ class Downloads:
         import yt_dlp
         base = {"progress_hooks": [self.hook(j)], "paths": {"home": tmp, "temp": tmp}, "outtmpl": "%(id)s.%(ext)s", "noplaylist": True,
                 "windowsfilenames": True, "trim_file_name": 150}
-        if alt:
-            base["extractor_args"] = alt
+        base.update(alt or {})
         with yt_dlp.YoutubeDL(ydl_opts(base)) as y:
             info = y.extract_info(url, download=False)
         if j["_cancel"]:   # cancelado mientras se conectaba: no empezar a bajar

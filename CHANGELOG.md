@@ -1,5 +1,8 @@
 # petalwave — registro de cambios
 
+## 2.25.2 — Android: canciones online con la sesión de Google
+- Android sin runtime de JS + `cookiefile`: yt-dlp 2026.11.23 descarta los clientes sin desafío (no aceptan cookies) y los que quedan necesitan resolver `n`/firma → *"Requested format is not available"*. `server.py` `yt_tries()`: primero sin cookies (`_nocookies`), después con cookies y después `tv`/`mweb`/`web_safari`; lo usan `_resolve`, `stream_file` y las descargas. Probado con 4 videos que fallaban en un celular real.
+
 ## 2.25.1 — yt-dlp 2026.11.23
 - YouTube cambió el reproductor (`player e7620c75`): con yt-dlp 2026.10.26 fallaba la verificación JS (`a.addOnDisposeCallback is not a function`) y solo quedaban imágenes. Windows: `bin/yt-dlp.exe` 2026.11.23 (SHA-256 verificado contra `SHA2-256SUMS`). Android: `install("yt-dlp>=2026.11.23")`.
 - `tools/make-release.ps1` empaqueta `bin\yt-dlp.exe` del proyecto en vez del de WinGet (había quedado viejo).
