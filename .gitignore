@@ -34,3 +34,6 @@ android/app/src/main/python/petalwave/ytm_bridge.py
 
 # clave de Google de Petalwave (cuenta con Google Drive): se incluye al armar la versión, nunca en GitHub
 ui/google-client.json
+
+# se genera al armar el APK (desde index.html y ui/app.css)
+android/app/src/main/assets/intro.html

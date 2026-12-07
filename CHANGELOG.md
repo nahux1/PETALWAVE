@@ -1,5 +1,11 @@
 # petalwave — registro de cambios
 
+## 2.26.3 — animación de entrada
+- `index.html` `#intro` + `ui/app.css` (entre `<!--intro-->` y `/*intro*/`): pétalos, centro, estambres, onda (stroke-dashoffset) y nombre; `hideIntro()` en `app.js` la desvanece al terminar el arranque (mínimo 1,6 s, máximo 8 s). Opción `intro` (ajustes → apariencia); no depende de `prefers-reduced-motion`.
+- Windows (`build/Launcher.cs`): la ventana se abre enseguida con la animación (`NavigateToString`, armada desde las marcas) mientras el servidor arranca en otro hilo; después carga la app con `?intro=done` (último cuadro quieto → se desvanece).
+- Android: `makeIntro` (gradle) genera `assets/intro.html`; `MainActivity` la muestra en el WebView antes de que arranque el servidor de Python, en lugar de la flor que giraba.
+- Android 1.21.2.
+
 ## 2.26.2 — Discord de fábrica y nombre en el mezclador de volumen (solo Windows)
 - **Discord**: `PETALWAVE_APP_ID` (aplicación "Petalwave" en discord.com/developers, con logo) se usa si no hay ID propio; el ajuste queda en un interruptor y el ID propio en "avanzado".
 - **Mezclador de volumen**: `build/Launcher.cs` `AudioName` busca cada 5 s, en todas las salidas activas, las sesiones de audio de procesos que cuelgan del lanzador (WebView2) y les pone `SetDisplayName("Petalwave")` y `SetIconPath(petalwave.exe,0)`.

@@ -111,14 +111,26 @@ class MainActivity : Activity() {
         // el servicio mantiene viva la música con la pantalla apagada y arranca el servidor interno
         if (getSharedPreferences("petalwave", MODE_PRIVATE).getBoolean("native", false)) startService(Intent(this, NativeService::class.java))
         else { val svc = Intent(this, PlayerService::class.java); if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc) else startService(svc) }
+        // animación de entrada enseguida (assets/intro.html), mientras arranca el servidor; después la app sigue desde
+        // su último cuadro (?intro=done). Si la apagaste en ajustes, queda la flor de siempre.
+        val intro = introHtml()
+        val shownAt = System.currentTimeMillis()
+        if (intro != null) { setContentView(web); web.loadDataWithBaseURL(null, intro, "text/html", "utf-8", null) }
         Thread {
             App.ctx.startServer()
+            if (intro != null) { val left = 1750 - (System.currentTimeMillis() - shownAt); if (left > 0) Thread.sleep(left) }
             runOnUiThread {
-                if (App.serverReady) { setContentView(web); App.setTokenCookie { web.loadUrl("http://127.0.0.1:${App.PORT}/") } }
-                else { loading.animate().cancel(); loading.rotation = 0f; loading.textSize = 16f; loading.text = "No se pudo iniciar Petalwave:\n\n" + (App.serverError ?: "error desconocido") }
+                if (App.serverReady) { if (intro == null) setContentView(web); App.setTokenCookie { web.loadUrl("http://127.0.0.1:${App.PORT}/" + (if (intro != null) "?intro=done" else "")) } }
+                else { setContentView(loading); loading.animate().cancel(); loading.rotation = 0f; loading.textSize = 16f; loading.text = "No se pudo iniciar Petalwave:\n\n" + (App.serverError ?: "error desconocido") }
             }
         }.start()
     }
+
+    private fun introHtml(): String? = try {
+        val set = java.io.File(java.io.File(filesDir, "data"), "settings.json")
+        if (set.exists() && Regex("\"intro\"\\s*:\\s*false").containsMatchIn(set.readText())) null
+        else assets.open("intro.html").bufferedReader().use { it.readText() }
+    } catch (_: Exception) { null }
 
     private fun askPermissions() {
         if (Build.VERSION.SDK_INT < 23) return

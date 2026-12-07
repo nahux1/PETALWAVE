@@ -19,7 +19,21 @@ val syncBridge by tasks.registering(Copy::class) {
     from(File(root, "src/ytm_bridge.py"))
     into(pyPkg)
 }
-tasks.named("preBuild") { dependsOn(syncWww, syncBridge) }
+// la animación de entrada sola (assets/intro.html): el mismo dibujo y estilos de index.html y ui/app.css (entre las
+// marcas <!--intro--> y /*intro*/). La app la muestra enseguida, mientras arranca el servidor interno.
+val makeIntro by tasks.registering {
+    val html = File(root, "index.html"); val css = File(root, "ui/app.css"); val out = file("src/main/assets/intro.html")
+    inputs.files(html, css); outputs.file(out)
+    doLast {
+        val h = html.readText(); val c = css.readText()
+        val a = h.indexOf("<!--intro-->"); val b = h.indexOf("<!--/intro-->"); val x = c.indexOf("/*intro*/"); val y = c.indexOf("/*/intro*/")
+        require(a >= 0 && b > a && x >= 0 && y > x) { "faltan las marcas de la animación de entrada" }
+        out.parentFile.mkdirs()
+        out.writeText("<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>html,body{margin:0;height:100%;background:#0d0709;overflow:hidden}" +
+            c.substring(x, y) + "</style></head><body>" + h.substring(a, b) + "</body></html>")
+    }
+}
+tasks.named("preBuild") { dependsOn(syncWww, syncBridge, makeIntro) }
 // las tareas de Chaquopy leen esa carpeta: que esperen a la copia
 tasks.matching { it.name.contains("Python") }.configureEach { dependsOn(syncWww, syncBridge) }
 
@@ -34,8 +48,8 @@ android {
         applicationId = "com.petalwave.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 29
-        versionName = "1.21.1"
+        versionCode = 30
+        versionName = "1.21.2"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     signingConfigs {
