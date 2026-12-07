@@ -1,7 +1,7 @@
 // workspace de ajustes: temas, reproducción, visualizador, carpetas, descargas, letras, atajos y rendimiento
 import { $, $$, bus, P, api, esc, toast, host, DEFAULT_SHORTCUTS, SHORTCUT_LABELS, confirm2, fmtSize } from './core.js';
 import { supportRowHtml, bindSupportRow } from './support.js';
-import { runSmartDl, smartDone } from './smartdl.js';
+import { runSmartDl, smartDone, diskInfo, minFreeMB } from './smartdl.js';
 import { LANGS, getLang, setLang } from './i18n.js';
 const isAndroid = !!window.PetalwaveNative;
 const niceAndroid = (f) => f.replace(/^\/storage\/emulated\/0\/?/, 'Teléfono › ').replace(/^\/storage\/([\w-]+)\/?/, 'Tarjeta SD › ').replace(/\//g, ' › ');
@@ -9,6 +9,8 @@ import { allThemes, setTheme, setDyn } from './theme.js';
 import { customizerHtml, bindCustomizer, PERF, perf, setPerf } from './custom.js';
 import { checkUpdate, openUpdate } from './update.js';
 import { setCaps } from './caps.js';
+import { linkSettingsHtml, bindLinkSettings } from './link.js';
+import { gsyncSettingsHtml, bindGsyncSettings } from './gsync.js';
 import { resetLayout } from './layout.js';
 import { bindCfgSort, resetCfgOrder } from './cfgsort.js';
 import { loadStatus, login, logout } from './ytmui.js';
@@ -91,6 +93,7 @@ export async function renderSettings() {
       <div class="cfrow"><span>si no pregunta, bajar en<span class="m">lo que se usa cuando la pregunta está apagada</span></span><select id="cDlPick"><option value="mp3">🎵 MP3 (audio)</option><option value="mp4">🎬 MP4 (video)</option></select></div>
       <label class="cfrow"><span>descargas inteligentes${tip('Petalwave baja solo tus ♥ que todavía suenan online y lo mejor de "descubrí", para que tengas tu música sin internet. Como mucho 10 cada 3 horas, hasta el límite que elijas. Las que ya bajó no se vuelven a contar.')}<span class="m">baja solo tus favoritas para escuchar sin internet</span></span><input type="checkbox" data-p="smartDl" ${p.smartDl ? 'checked' : ''}></label>
       <div class="cfrow"><span>límite de descargas inteligentes<span class="m" id="cSdlInfo"></span></span><span><select id="cSdlMax">${[20, 50, 100, 200, 500].map((n) => `<option value="${n}" ${+p.smartDlMax === n ? 'selected' : ''}>${n} canciones</option>`).join('')}</select> <button class="cb sm" id="cSdlNow">bajar ahora</button></span></div>
+      <div class="cfrow"><span>dejar libre como mínimo${tip('Las descargas automáticas (inteligentes, canciones que escuchás y playlists "mantener sin internet") nunca llenan el disco: si el espacio libre baja de esto, se pausan y te avisa. Lo que bajás vos a mano no se frena.')}<span class="m" id="cFreeInfo">espacio libre: …</span></span><select id="cMinFree">${[[512, '500 MB'], [1024, '1 GB'], [2048, '2 GB'], [5120, '5 GB'], [10240, '10 GB'], [20480, '20 GB']].map(([v, l]) => `<option value="${v}" ${minFreeMB() === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       ${isAndroid ? `<label class="cfrow"><span>solo con WiFi<span class="m">no gasta tus datos móviles</span></span><input type="checkbox" data-p="smartDlWifi" ${p.smartDlWifi !== false ? 'checked' : ''}></label>` : ''}
       <div class="cfrow"><span>simultáneas${tip('Más de 2 a la vez aumenta el riesgo de que YouTube bloquee las descargas por un rato.')}<span class="m">recomendado: 2</span></span><select id="cConc">${[1, 2, 3, 4].map((n) => `<option ${server.concurrency == n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     </div>
@@ -116,6 +119,8 @@ export async function renderSettings() {
       <label class="cfrow"><span>manejar desde el celular<span class="m" id="cRmInfo">apagado</span></span><input type="checkbox" id="cRm"></label>
       <div class="cfrow"><span>conectar un celular</span><button class="cb sm" id="cRmQr">📱 mostrar código QR</button></div>
     </div>`}
+    ${gsyncSettingsHtml(tip)}
+    ${linkSettingsHtml(tip)}
     <div class="cfgsec" id="cfg-conn"><h3>⇄ conexiones</h3>
       ${isAndroid ? '' : `<label class="cfrow"><span>Discord${tip('Muestra "Escuchando <canción>" en tu perfil de Discord, con la portada y el tiempo. Habla con la app de Discord abierta en esta PC: no pide tu cuenta ni tu contraseña. Necesita el ID de una aplicación de Discord (se crea gratis en discord.com/developers con el nombre Petalwave).')}<span class="m" id="cDcInfo">mostrar lo que escuchás en tu perfil</span></span><input type="checkbox" id="cDc" ${p.discord ? 'checked' : ''}></label>
       <div class="cfrow"><span>ID de la aplicación de Discord<span class="m">discord.com/developers → New Application → Application ID</span></span><input id="cDcId" class="inp" style="width:190px" inputmode="numeric" placeholder="123456789012345678" value="${esc(p.discordId || '')}"></div>`}
@@ -189,6 +194,8 @@ export async function renderSettings() {
     const op = $('#cOffOpen'); if (op) op.onclick = () => O.openOffline();
     const md = box.querySelector('[data-p="offlineMode"]'); if (md) md.addEventListener('change', () => O.setOfflineMode(md.checked));
   });
+  bindLinkSettings();
+  bindGsyncSettings();
   if (!isAndroid) import('./remotectl.js').then(async (Rm) => {
     const c = $('#cRm'), info = $('#cRmInfo'); if (!c) return;
     const show = (s) => { c.checked = !!s.on; info.textContent = s.on ? (s.urls.length ? 'activado · ' + s.urls[0].replace(/^http:\/\/|\/$/g, '') : 'activado, pero la PC no está en una red') : s.error ? 'no se pudo: ' + s.error : 'apagado'; };
@@ -283,10 +290,14 @@ export async function renderSettings() {
   };
   { const n = smartDone().length; const el = $('#cSdlInfo'); if (el) el.textContent = `bajadas solas hasta ahora: ${n}`; }
   $('#cSdlMax').onchange = (e) => { P.set('smartDlMax', +e.target.value); };
+  const freeInfo = async () => { const d = await diskInfo(true), el = $('#cFreeInfo'); if (el && d) el.textContent = `espacio libre ahora: ${fmtSize(d.freeMB * 1048576)}${d.freeMB < minFreeMB() ? ' · las automáticas están en pausa' : ''}`; };
+  freeInfo();
+  $('#cMinFree').onchange = (e) => { P.set('minFreeMB', +e.target.value); freeInfo(); toast('las descargas automáticas dejan libre ' + e.target.selectedOptions[0].text, { ms: 1800 }); };
   $('#cSdlNow').onclick = async () => {
     if (!P.get('smartDl')) { P.set('smartDl', true); const c = box.querySelector('[data-p="smartDl"]'); if (c) c.checked = true; }
     const r = await runSmartDl({ force: true });
-    if (r.skipped) toast(r.skipped === 'límite' ? 'llegaste al límite: subilo para bajar más' : r.skipped === 'solo con WiFi' ? 'estás con datos móviles: conectate a WiFi (o apagá "solo con WiFi")' : r.skipped, { kind: 'warn' });
+    if (r.skipped === 'poco espacio') toast('no hay espacio: Petalwave deja libre ' + $('#cMinFree').selectedOptions[0].text, { sub: 'liberá espacio o bajá el mínimo', kind: 'warn' });
+    else if (r.skipped) toast(r.skipped === 'límite' ? 'llegaste al límite: subilo para bajar más' : r.skipped === 'solo con WiFi' ? 'estás con datos móviles: conectate a WiFi (o apagá "solo con WiFi")' : r.skipped, { kind: 'warn' });
     else if (r.error) toast(r.error, { kind: 'err' });
     else if (!r.queued) toast('no hay nada nuevo para bajar', { sub: 'tocá ♥ en canciones online o mirá "descubrí"', ms: 2200 });
   };

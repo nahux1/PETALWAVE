@@ -3,7 +3,7 @@
 // necesidad de clave. Si no la encuentra y cargaste una clave de AudD, prueba también con AudD. Solo se graba cuando tocás.
 import { $, api, bus, esc, icon, toast, local, P } from './core.js';
 import { chooseFormat } from './dlpick.js';
-import { D, T, remoteTrack } from './data.js';
+import { D, T, remoteTrack, plOp, loadPlaylists } from './data.js';
 import { playList, current } from './player.js';
 import { engine } from './audio.js';
 import { toggleLike } from './likes.js';
@@ -86,6 +86,17 @@ async function findOnYtm(r) {
 function saveHist(r) {
   const h = local.get(HIST, []) || [];
   local.set(HIST, [r, ...h].slice(0, 200));
+  api.post('/api/recog', { items: [r] }).catch(() => {});   // también en el servidor: no se pierde y la usa la playlist
+}
+// junta lo reconocido en esta ventana con lo guardado en el servidor (las de antes quedaban solo en la ventana)
+async function syncHist() {
+  const mine = local.get(HIST, []) || [];
+  try {
+    const r = await api.post('/api/recog', { items: mine });
+    const all = (r.items || []).slice(0, 200);
+    if (all.length) local.set(HIST, all);
+    return r.items || mine;
+  } catch { return mine; }
 }
 
 function showResult(r, fromHist) {
@@ -189,6 +200,7 @@ export async function listen() {
   }
   r.at = Date.now();
   saveHist(r); paintHist();
+  toRecogPl([r]);
   showResult(r);
   bus.emit('recognized', r);
 }
@@ -210,6 +222,48 @@ export function ready() {
   $('#rcMain').innerHTML = `<div class="rc-listen"><div class="rc-petal">❀</div><h3>¿qué suena?</h3><div class="m">tocá para escuchar ${SECS} segundos</div><div class="rc-acts"><button class="go" id="rcGo">${icon('mic')} escuchar</button></div></div>`;
   $('#rcGo').onclick = listen;
 }
+// ---------- playlist «¿Qué suena?» ----------
+// Cada canción que reconocés va sola a la playlist «¿Qué suena?» (la más nueva arriba). La primera vez se pasan también
+// las que ya habías reconocido. Se junta con tus otros equipos como cualquier playlist.
+const PL_NAME = '¿Qué suena?';
+const DONE = 'pw-recog-pl';   // reconocidas que ya se pasaron (por fecha + título)
+const hkey = (r) => r.at + '|' + r.title;
+let plBusy = Promise.resolve();
+function toRecogPl(list) {
+  plBusy = plBusy.then(() => addRecog(list)).catch(() => {});
+  return plBusy;
+}
+async function addRecog(list) {
+  const done = new Set(local.get(DONE, []) || []);
+  const todo = list.filter((r) => r && r.title && !done.has(hkey(r))).sort((a, b) => a.at - b.at);   // de la más vieja a la más nueva
+  if (!todo.length) return 0;
+  const ids = [];
+  for (const r of todo) {
+    let t = null;
+    try { t = await findOnYtm(r); done.add(hkey(r)); } catch { continue; }   // sin internet: se prueba la próxima vez
+    if (t) ids.unshift(t.id);   // la más nueva primero
+  }
+  local.set(DONE, [...done].slice(-1000));
+  if (!ids.length) return 0;
+  let p = D.playlists.find((x) => x.id === P.get('recogPl')) || D.playlists.find((x) => x.name === PL_NAME);
+  if (!p) p = await plOp({ create: { name: PL_NAME, tracks: [] } });
+  P.set('recogPl', p.id);
+  const cur = (D.playlists.find((x) => x.id === p.id) || p).tracks || [];
+  const fresh = ids.filter((id, i) => ids.indexOf(id) === i);
+  await plOp({ id: p.id, set: [...fresh, ...cur.filter((id) => !fresh.includes(id))] });
+  return fresh.length;
+}
+export const _toRecogPl = toRecogPl;
+
 export function initRecognize() {
   bus.on('recognize', listen);
+  // la playlist está siempre en la biblioteca (aunque todavía no reconociste nada) y se le pasan las que ya
+  // reconociste antes de que existiera (y las que no se pudieron pasar sin internet)
+  setTimeout(() => {
+    plBusy = plBusy.then(async () => {
+      await loadPlaylists();   // con la lista al día: que no se cree dos veces
+      if (!D.playlists.some((x) => x.id === P.get('recogPl') || x.name === PL_NAME)) { const p = await plOp({ create: { name: PL_NAME, tracks: [] } }); P.set('recogPl', p.id); }
+    }).catch(() => {});
+    syncHist().then((h) => { if (h.length) toRecogPl(h); });
+  }, 12000);
 }

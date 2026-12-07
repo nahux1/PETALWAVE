@@ -2,6 +2,7 @@
 // - qué baja: primero tus ♥ que todavía suenan online, después lo mejor de "descubrí" (según tus gustos)
 // - cuándo: al abrir y cada 3 horas; en Android, por defecto solo con WiFi
 // - cuánto: como mucho 10 por vez y hasta el límite que elijas (ajustes → descargas)
+// - espacio: siempre deja libre lo que elijas (1 GB por defecto); si no hay, no baja nada y avisa
 import { P, api, bus, toast, local } from './core.js';
 import { D, T } from './data.js';
 import { recsOnline } from './taste.js';
@@ -19,6 +20,25 @@ export function netType() {
 }
 export const smartDone = () => local.get(DONE_KEY, []) || [];
 
+// espacio libre del disco donde se guardan las descargas (se pregunta como mucho cada minuto)
+let diskC = { at: 0, v: null };
+export async function diskInfo(force) {
+  if (!force && Date.now() - diskC.at < 60e3) return diskC.v;
+  try { const r = await api.get('/api/disk'); diskC = { at: Date.now(), v: r.free == null ? null : { freeMB: Math.floor(r.free / 1048576), totalMB: Math.floor(r.total / 1048576) } }; }
+  catch { diskC = { at: Date.now(), v: null }; }
+  return diskC.v;
+}
+export const minFreeMB = () => Math.max(256, +P.get('minFreeMB') || 1024);
+// cuántos MB se pueden usar sin pasar el mínimo (null: no se sabe, se deja seguir)
+export async function roomMB() { const d = await diskInfo(); return d ? d.freeMB - minFreeMB() : null; }
+let warnedAt = 0;
+export function warnSpace() {
+  if (Date.now() - warnedAt < 12 * 3600e3) return;
+  warnedAt = Date.now();
+  const gb = (minFreeMB() / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 });
+  toast('poco espacio: las descargas automáticas están en pausa', { sub: `Petalwave deja siempre ${gb} GB libres · ajustes → descargas`, kind: 'warn', ms: 6000 });
+}
+
 export async function runSmartDl({ force = false } = {}) {
   if (running || !P.get('smartDl')) return { skipped: 'apagado' };
   if (P.get('offlineMode') === true) return { skipped: 'está activado el modo sin internet' };
@@ -31,8 +51,13 @@ export async function runSmartDl({ force = false } = {}) {
     local.set(LAST_KEY, Date.now());
     const done = new Set(smartDone());
     const max = +P.get('smartDlMax') || 50;
-    const room = Math.min(PER_RUN, max - done.size);
+    let room = Math.min(PER_RUN, max - done.size);
     if (room <= 0) return { skipped: 'límite' };
+    const mb = await roomMB();
+    if (mb != null) {
+      room = Math.min(room, Math.floor(mb / 10));   // ~10 MB por canción en mp3 320
+      if (room <= 0) { if (!force) warnSpace(); return { skipped: 'poco espacio' }; }
+    }
     const have = new Set(D.tracks.map((t) => t.ytId).filter(Boolean));
     let queued = new Set();
     try { const j = await api.get('/api/downloads'); for (const x of [...(j.active || []), ...(j.history || [])].filter((x) => x.status !== 'error' && x.status !== 'cancelado')) { const m = /[?&]v=([\w-]{11})/.exec(x.url || ''); if (m) queued.add(m[1]); } } catch {}

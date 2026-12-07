@@ -1,7 +1,7 @@
 // biblioteca: vistas (canciones, artistas, álbumes, géneros, años, recientes, duplicados, playlists, automáticas),
 // búsqueda instantánea, lista virtualizada, selección múltiple, menú contextual, arrastrar a playlists y edición de etiquetas
 import { $, $$, bus, P, api, esc, fmtTime, fmtSize, norm, icon, coverUrl, toast, modal, prompt2, confirm2, ctxMenu, debounce, ago, emptyState } from './core.js';
-import { saveOffline, removeOffline, savedOffline } from './offline.js';
+import { saveOffline, removeOffline, savedOffline, isKept, toggleKeep, setKeepResolver } from './offline.js';
 import { chooseFormat } from './dlpick.js';
 import { D, T, loadLibrary, loadPlaylists, loadAuto, plOp, trackLabel, ytm, loadYtmList, loadYtmPlaylists } from './data.js';
 import { playList, playNext, addQueue, radio, S as PS, current } from './player.js';
@@ -46,6 +46,7 @@ import { rules, ruleById, ruleTracks, editRule, removeRule } from './ruleplaylis
 import { recognizedHistory } from './recognize.js';
 import { renderMap, mapLeave } from './musicmap.js';
 import { openTikTok } from './tiktok.js';
+import { PC, pcName, isPcLinked, syncNow as pcSync, downloadFromPc } from './link.js';
 import { recordNav } from './adapt.js';
 import { renderCast, castMenu, castLeave } from './cast.js';
 import { findDupes, bestOf, whyBest, onlineTwins } from './tidy.js';
@@ -68,6 +69,7 @@ function viewName(v) {
   if (v.type === 'mix') return mixInfo(v.key).name;
   if (v.type === 'ytm') { if (v.key === 'liked') return 'Me gusta (YouTube Music)'; const p = (ytm.playlists || []).find((x) => x.playlistId === v.key); return p ? p.title : ''; }
   if (v.type === 'album') return v.key.album;
+  if (v.type === 'pc') return pcName();
   return '';
 }
 export function go(v) {
@@ -79,9 +81,10 @@ export function go(v) {
   $$('#lnav [data-mix]').forEach((b) => b.classList.toggle('on', v.type === 'mix' && b.dataset.mix === v.key));
   if (v.type === 'disc' && !REC.disc) { const c = cachedDiscover(); if (c) { REC.disc = c; for (const it of c.items) WHY.set('yt_' + it.videoId, it.why); } else loadDisc(false); }
   sel.clear(); anchor = -1;
-  $$('#lnav [data-view], #lnav [data-pl], #lnav [data-auto], #lnav [data-ytm]').forEach((b) => b.classList.toggle('on',
+  // !!: con un valor undefined, classList.toggle no apaga sino que invierte (y se marcaban varias a la vez)
+  $$('#lnav [data-view], #lnav [data-pl], #lnav [data-auto], #lnav [data-ytm]').forEach((b) => b.classList.toggle('on', !!(
     (b.dataset.view && (b.dataset.view === v.type || (b.dataset.view === 'pods' && v.type === 'pod')) && (!v.key || v.type === 'pod')) || (b.dataset.pl && v.type === 'pl' && b.dataset.pl === v.key) ||
-    (b.dataset.auto && v.type === 'auto' && b.dataset.auto === v.key) || (b.dataset.ytm && v.type === 'ytm' && b.dataset.ytm === v.key)));
+    (b.dataset.auto && v.type === 'auto' && b.dataset.auto === v.key) || (b.dataset.ytm && v.type === 'ytm' && b.dataset.ytm === v.key))));
   $('#lbody').scrollTop = 0;
   if (['songs', 'artists', 'albums', 'genres', 'years', 'recent', 'dupes'].includes(v.type) && !v.key) P.set('libView', v.type);
   render();
@@ -112,7 +115,8 @@ function renderNav() {
   $$('#lnav [data-ytm]').forEach((b) => b.classList.toggle('on', view.type === 'ytm' && b.dataset.ytm === view.key));
   const pls = [...D.playlists].sort((a, b) => (b.id === 'liked') - (a.id === 'liked'));
   if (!pls.some((p) => p.id === 'liked')) pls.unshift({ id: 'liked', name: 'Me gusta', tracks: [] });
-  $('#navPl').innerHTML = pls.map((p) => `<button data-pl="${esc(p.id)}"${p.id === 'liked' ? ' class="pl-liked"' : ''}>${icon(p.id === 'liked' ? 'heart' : 'lyr')}${esc(p.name)}<span class="c">${p.tracks.length || ''}</span></button>`).join('');
+  // 💻 la PC vinculada (en el celular)
+  $('#navPl').innerHTML = (isPcLinked() ? `<button data-view="pc" title="tus canciones de la PC: suenan por la WiFi">💻 ${esc(pcName())}<span class="c">${PC.items.length || ''}</span></button>` : '') + pls.map((p) => `<button data-pl="${esc(p.id)}"${p.id === 'liked' ? ' class="pl-liked"' : ''}>${icon(p.id === 'liked' ? 'heart' : 'lyr')}${esc(p.name)}<span class="c">${p.tracks.length || ''}</span></button>`).join('');
   // re-marcar la vista activa
   $('#navPl').insertAdjacentHTML('beforeend', rules().map((r) => `<button data-rule="${esc(r.id)}" class="${view.type === 'rule' && view.key === r.id ? 'on' : ''}">${icon('lyr')}${esc(r.name)}</button>`).join(''));
   $$('#lnav [data-pl]').forEach((b) => b.classList.toggle('on', view.type === 'pl' && b.dataset.pl === view.key));
@@ -147,6 +151,14 @@ function sorted(list, sort) {
 const viewSorts = new Map();
 const vkey = () => view.type + ':' + (typeof view.key === 'object' ? JSON.stringify(view.key) : view.key || '');
 const curSort = () => (view.type === 'songs' ? P.get('libSort') : viewSorts.get(vkey()) || null);
+// "✈ mantener sin internet": botón (solo si la playlist tiene canciones online) y qué canciones tiene cada una
+const keepBtn = (key, list) => (list.some((t) => t.remote) || isKept(key) ? `<button class="cb ${isKept(key) ? 'on' : ''}" data-h="offkeep" title="las canciones online de esta playlist (y las que le sumes) se guardan solas para escucharlas sin internet">✈ ${isKept(key) ? 'siempre sin internet ✓' : 'mantener sin internet'}</button>` : '');
+setKeepResolver((key) => {
+  const [type, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
+  if (type === 'pl') { const p = D.playlists.find((x) => x.id === id); return p ? p.tracks.map(T).filter(Boolean) : []; }
+  if (type === 'ytm') { const l = ytm.lists.get(id); if (!l || Date.now() - l.at > 6 * 3600e3) loadYtmList(id); return l ? l.ids.map(T).filter(Boolean) : []; }
+  return [];
+});
 function viewTracks() {
   const vs = view.type === 'songs' ? null : viewSorts.get(vkey());
   const list = viewTracksRaw();
@@ -162,6 +174,7 @@ function viewTracksRaw() {
     case 'album': return filtered(all.filter((t) => t.album === view.key.album && (t.albumArtist || t.artist) === view.key.artist)).sort((a, b) => (a.discNo || 0) - (b.discNo || 0) || (a.trackNo || 0) - (b.trackNo || 0) || a.title.localeCompare(b.title));
     case 'genre': return sorted(filtered(all.filter((t) => (t.genre || '—') === view.key)), P.get('libSort'));
     case 'year': return sorted(filtered(all.filter((t) => String(t.year || '—') === view.key)), { key: 'artist', dir: 1 });
+    case 'pc': return sorted(filtered(PC.items), P.get('libSort'));
     case 'pl': { const p = D.playlists.find((x) => x.id === view.key); return p ? filtered(p.tracks.map(T).filter(Boolean)) : []; }
     case 'recs': return filtered((REC.local || []).map((r) => T(r.id)).filter(Boolean));
     case 'mix': return filtered((REC.mix || []).map((r) => T(r.id)).filter(Boolean));
@@ -210,10 +223,15 @@ function headerHtml(list) {
     case 'album': return big(view.key.album, firstCover(list), 'álbum · ' + view.key.artist);
     case 'genre': return big(view.key, null, 'género');
     case 'year': return big(view.key, null, 'año');
+    case 'pc': {
+      const st = PC.status || {}, miss = list.filter((t) => !t.here).length;
+      const kind = st.online === false ? 'tu PC · no está en esta WiFi ahora: prendela con Petalwave abierto' : 'tu PC · suenan por la WiFi, sin copiarlas';
+      return big('💻 ' + pcName(), null, kind, `<button class="cb" data-h="pcsync">${icon('sync')} juntar playlists y ♥</button>${miss ? `<button class="cb" data-h="pcdl">${icon('dl')} bajar al celular (${miss})</button>` : ''}`);
+    }
     case 'pl': { const p = D.playlists.find((x) => x.id === view.key) || (view.key === 'liked' ? { id: 'liked', name: 'Me gusta', tracks: [] } : null);
       const shareBtn = `<button class="cb" data-h="sharepl" title="código QR para pasarla a otro Petalwave">${icon('qr')} compartir</button>`;
       if (p && p.id === 'liked') return big('Me gusta', firstCover(list), p.tracks.length ? `${p.tracks.length} ${p.tracks.length === 1 ? 'canción' : 'canciones'} · tocá ♥ en el reproductor para sumar más` : 'todavía vacía: tocá ♥ mientras suena una canción', p.tracks.length ? shareBtn : '');
-      return p ? big(p.name, firstCover(list), 'playlist · arrastrá para ordenar', `${shareBtn}<button class="cb" data-h="rename">renombrar</button><button class="cb danger" data-h="delpl">borrar</button>`) : ''; }
+      return p ? big(p.name, firstCover(list), 'playlist · arrastrá para ordenar', `${shareBtn}${keepBtn('pl:' + p.id, list)}<button class="cb" data-h="rename">renombrar</button><button class="cb danger" data-h="delpl">borrar</button>`) : ''; }
     case 'auto': { const a = D.auto.find((x) => x.id === view.key); return a ? big(a.name, firstCover(list), a.desc, `<button class="cb" data-h="savepl">guardar como playlist</button>`) : ''; }
     case 'ytm': {
       const l = ytm.lists.get(view.key) || {};
@@ -222,7 +240,7 @@ function headerHtml(list) {
       const name = view.key === 'liked' ? 'Me gusta' : (pl && pl.title) || l.title || 'playlist';
       const syncTxt = ytm.loading.has(view.key) ? 'sincronizando…' : l.at ? 'sincronizado ' + ago(l.at) : '';
       const noVid = $('#fKind').value === 'audio';
-      const extra = `<button class="cb" data-h="ytmsync">${icon('sync')} actualizar</button>${online ? `<button class="cb" data-h="offsave" title="las baja a lo guardado de Petalwave (no a tu carpeta de música) para escucharlas sin internet">✈ guardar sin internet</button><button class="cb" data-h="ytmdl">${icon('dl')} descargar las ${online} online</button>` : ''}<button class="cb ${noVid ? 'on' : ''}" data-h="novideo" title="ocultar videoclips y videos subidos por usuarios">sin videos</button>`;
+      const extra = `<button class="cb" data-h="ytmsync">${icon('sync')} actualizar</button>${online ? `<button class="cb" data-h="offsave" title="las baja a lo guardado de Petalwave (no a tu carpeta de música) para escucharlas sin internet">✈ guardar sin internet</button><button class="cb" data-h="ytmdl">${icon('dl')} descargar las ${online} online</button>${keepBtn('ytm:' + view.key, list)}` : ''}<button class="cb ${noVid ? 'on' : ''}" data-h="novideo" title="ocultar videoclips y videos subidos por usuarios">sin videos</button>`;
       return `<div class="ttlbar"><img class="hcover" src="${pl && pl.thumb ? esc(pl.thumb) : coverUrl((list[0] || {}).id || '')}" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'"><div>
         <div class="sub">youtube music · ☁ ${online} online sin descargar · ${list.length - online} en tu PC · ${esc(syncTxt)}</div><h2 data-raw>${esc(name)}</h2>
         <div class="sub">${sub}${l.error ? ' · <span style="color:var(--warn)">' + esc(l.error) + '</span>' : ''}</div>${acts(extra)}</div></div>`;
@@ -290,6 +308,13 @@ function bindHeader(head, list) {
     if (a === 'novideo') { $('#fKind').value = $('#fKind').value === 'audio' ? '' : 'audio'; render(); return; }
     if (a === 'ytmsync') { await loadYtmList(view.key, true); toast('lista sincronizada con YouTube Music ⟳', { ms: 1500 }); }
     if (a === 'offsave') saveOffline(ids.map(T));
+    if (a === 'pcsync') { await pcSync(); render(); return; }
+    if (a === 'pcdl') return downloadFromPc(ids.map(T));
+    if (a === 'offkeep') {
+      const key = (view.type === 'ytm' ? 'ytm:' : 'pl:') + view.key;
+      const name = view.type === 'ytm' ? ((ytm.playlists || []).find((p) => p.playlistId === view.key) || {}).title : (D.playlists.find((p) => p.id === view.key) || {}).name;
+      toggleKeep(key, name); render(); return;
+    }
     if (a === 'tidy') import('./tidy.js').then((m) => m.openTidy());
     if (a === 'ytmdl') {
       const online = ids.map(T).filter((t) => t && t.remote && t.available !== false);
@@ -306,6 +331,14 @@ function renderTable(body) {
   if (!ids.length) {
     if (view.type === 'rule') { body.innerHTML = '<div class="empty">Ninguna canción coincide con las reglas y los filtros actuales.</div>'; return; }
     if (view.type === 'ytm') { const l = ytm.lists.get(view.key); body.innerHTML = `<div class="empty">${!l || ytm.loading.has(view.key) ? 'trayendo tu lista de YouTube Music…' : l.error ? esc(l.error) : 'esta lista está vacía'}</div>`; return; }
+    // playlist vacía (con o sin búsqueda): se dice eso, no "nada coincide"
+    const plEmpty = view.type === 'pl' && !((D.playlists.find((x) => x.id === view.key) || {}).tracks || []).length;
+    if (plEmpty) {
+      const recog = (D.playlists.find((x) => x.id === view.key) || {}).name === '¿Qué suena?';
+      body.innerHTML = recog ? emptyState('Todavía no reconociste canciones acá', 'Tocá ❀ ¿Qué suena? (arriba, o la tecla W) mientras suena algo: cada canción que reconozcas aparece en esta playlist. Las que reconociste en tu celular llegan solas.', [])
+        : emptyState('Esta playlist está vacía', 'Agregá canciones desde su menú (⋮ → agregar a playlist) o arrastrándolas.', [{ label: 'buscar música', attr: 'data-goto="gsearch"' }]);
+      return;
+    }
     body.innerHTML = D.tracks.length ? `<div class="empty">nada coincide con la búsqueda</div>`
       : D.scan && D.scan.scanning ? `<div class="empty">escaneando tu música…</div>`
       : ['recs', 'mix', 'disc', 'pl'].includes(view.type) ? emptyState(view.type === 'pl' ? 'Esta playlist está vacía' : 'Todavía no hay nada para recomendarte', view.type === 'pl' ? 'Agregá canciones desde su menú (⋮ → agregar a playlist) o arrastrándolas.' : 'Escuchá algunas canciones y tocá ♥: Petalwave aprende tus gustos.', [{ label: 'buscar música', attr: 'data-goto="gsearch"' }])
@@ -743,6 +776,8 @@ export function initLibrary() {
     renderNav(); render();
   });
   bus.on('pl:loaded', () => { renderNav(); render(); });
+  bus.on('link:lib', () => { renderNav(); if (view.type === 'pc') render(); });
+  bus.on('link:status', () => { if (view.type === 'pc') render(); });
   bus.on('auto:loaded', renderNav);
   bus.on('taste', () => { if (view.type === 'rule') render(); });
   bus.on('np', repaint);

@@ -31,3 +31,6 @@ android/app/src/main/python/petalwave/ytm_bridge.py
 
 # video promocional (se arma con tools/promo/armar-video.bat)
 /promo/
+
+# clave de Google de Petalwave (cuenta con Google Drive): se incluye al armar la versión, nunca en GitHub
+ui/google-client.json

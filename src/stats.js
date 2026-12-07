@@ -4,17 +4,54 @@ const path = require('path');
 const { JsonStore, normalize } = require('./util');
 
 const dayKey = (ts) => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+// canciones online (YouTube Music "yt_…" o de la PC vinculada "lk_…"): no están en la biblioteca, así que sus datos
+// (título, artista…) se guardan acá al escucharlas, para contarlas en las estadísticas y las recomendaciones
+const ONLINE = /^(yt_[\w-]{11}|lk_[0-9a-f]{16})$/;
+const str = (v, n = 200) => String(v == null ? '' : v).slice(0, n);
 const mainArtist = (t) => (t.albumArtist || t.artist || '').split(/\s*(?:,|&| feat\.? | ft\.? | x | y )\s*/i)[0].trim();
 
 class Stats {
   constructor({ dataDir, library }) {
     this.library = library;
     this.store = new JsonStore(path.join(dataDir, 'stats.json'), () => ({ tracks: {}, days: {}, log: [] }));
+    if (!this.store.data.meta) this.store.data.meta = {};
   }
+  get(id) { return this.library.get(id) || this.store.data.meta[id] || null; }
+  remember(id, m) {
+    if (!ONLINE.test(String(id)) || !m || typeof m !== 'object' || !m.title) return this.store.data.meta[id] || null;
+    const t = { id, online: true, title: str(m.title), artist: str(m.artist), albumArtist: str(m.albumArtist), album: str(m.album), genre: str(m.genre, 80), year: +m.year || null, duration: +m.duration || 0, video: !!m.video, name: str(m.title) };
+    this.store.data.meta[id] = t;
+    return t;
+  }
+  // una sola vez: las escuchas online de antes (cuando las estadísticas solo contaban archivos) salen del registro de
+  // gustos (taste.json), que sí las guardaba con fecha, segundos, título y artista
+  backfill(events) {
+    const d = this.store.data;
+    if (d.backfilled) return 0;
+    let n = 0;
+    for (const e of events || []) {
+      const id = String(e && e.id || '');
+      if (e.k !== 'play' || !ONLINE.test(id) || !(e.s > 0) || !e.t) continue;
+      if (!d.meta[id] && e.ti) this.remember(id, { title: e.ti, artist: e.a, genre: e.g, year: e.y, duration: e.d });
+      const s = d.tracks[id] || (d.tracks[id] = { plays: 0, seconds: 0, first: e.t, last: 0, skips: 0 });
+      s.plays++; s.seconds += e.s; s.last = Math.max(s.last, e.t); s.first = Math.min(s.first, e.t);
+      const k = dayKey(e.t);
+      d.days[k] = (d.days[k] || 0) + e.s;
+      d.log.push([e.t, id, Math.round(e.s)]);
+      n++;
+    }
+    d.log.sort((a, b) => a[0] - b[0]);
+    if (d.log.length > 8000) d.log.splice(0, d.log.length - 8000);
+    d.backfilled = Date.now();
+    this.store.save();
+    return n;
+  }
+  // las online con datos guardados (para recomendar)
+  online() { return Object.values(this.store.data.meta); }
 
   // una "escucha" se registra al terminar o cambiar de canción, con los segundos reales escuchados
-  record({ id, seconds, duration, completed }) {
-    const t = this.library.get(id);
+  record({ id, seconds, duration, completed, meta }) {
+    const t = this.library.get(id) || this.remember(id, meta);
     if (!t || !(seconds > 0)) return;
     seconds = Math.min(seconds, (duration || t.duration || seconds) + 5, 6 * 3600);
     const d = this.store.data;
@@ -40,9 +77,9 @@ class Stats {
     const perTrack = new Map(), perArtist = new Map(), perAlbum = new Map();
     let seconds = 0;
     for (const [, id, sec] of log) {
-      const t = this.library.get(id); if (!t) continue;
+      const t = this.get(id); if (!t) continue;
       seconds += sec;
-      const pt = perTrack.get(id) || { id, plays: 0, seconds: 0 }; pt.plays++; pt.seconds += sec; perTrack.set(id, pt);
+      const pt = perTrack.get(id) || { id, title: t.title, artist: t.artist, plays: 0, seconds: 0 }; pt.plays++; pt.seconds += sec; perTrack.set(id, pt);
       const a = mainArtist(t) || '—';
       const pa = perArtist.get(a) || { name: a, plays: 0, seconds: 0, cover: id }; pa.plays++; pa.seconds += sec; perArtist.set(a, pa);
       if (t.album) {
@@ -74,7 +111,7 @@ class Stats {
   // ---------- recomendaciones ----------
   // similitud: mismo artista, mismo álbum, mismo género, años cercanos y "se escucharon juntas"
   similar(seedId, n = 25) {
-    const seed = this.library.get(seedId);
+    const seed = this.get(seedId);
     if (!seed) return [];
     const log = this.store.data.log;
     const co = new Map();
@@ -86,7 +123,7 @@ class Stats {
     }
     const sa = normalize(mainArtist(seed)), sg = normalize(seed.genre), salb = normalize(seed.album);
     const scored = [];
-    for (const t of this.library.list()) {
+    for (const t of [...this.library.list(), ...this.online()]) {
       if (t.id === seedId || t.video) continue;
       let s = 0;
       const a = normalize(mainArtist(t));
@@ -111,11 +148,12 @@ class Stats {
     const now = Date.now();
     const out = [];
     const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-    const top = lib.filter((t) => st[t.id] && st[t.id].plays > 0).sort((a, b) => st[b.id].plays - st[a.id].plays).slice(0, 50);
+    const played = [...lib, ...this.online().filter((t) => !t.video)];   // también lo que escuchás online
+    const top = played.filter((t) => st[t.id] && st[t.id].plays > 0).sort((a, b) => st[b.id].plays - st[a.id].plays).slice(0, 50);
     if (top.length) out.push({ id: 'auto:top', name: '🔥 Más escuchadas', desc: 'tus canciones con más reproducciones', tracks: top.map((t) => t.id) });
     const recent = [...lib].sort((a, b) => b.added - a.added).slice(0, 50);
     if (recent.length) out.push({ id: 'auto:recent', name: '✦ Recién agregadas', desc: 'lo último que entró a la biblioteca', tracks: recent.map((t) => t.id) });
-    const forgotten = lib.filter((t) => st[t.id] && st[t.id].plays >= 2 && now - st[t.id].last > 30 * 864e5);
+    const forgotten = played.filter((t) => st[t.id] && st[t.id].plays >= 2 && now - st[t.id].last > 30 * 864e5);
     if (forgotten.length >= 3) out.push({ id: 'auto:forgotten', name: '↺ Redescubrir', desc: 'te gustaban y hace más de un mes que no suenan', tracks: shuffle(forgotten).slice(0, 40).map((t) => t.id) });
     const never = lib.filter((t) => !st[t.id] || !st[t.id].plays);
     if (never.length >= 3) out.push({ id: 'auto:never', name: '◌ Sin escuchar', desc: 'canciones que todavía no reproduciste', tracks: shuffle(never).slice(0, 50).map((t) => t.id) });
@@ -129,7 +167,7 @@ class Stats {
     }
     for (const a of sum.topArtists.slice(0, 3)) {
       const na = normalize(a.name);
-      const tr = lib.filter((t) => normalize(t.artist).includes(na));
+      const tr = played.filter((t) => normalize(t.artist).includes(na));
       if (tr.length >= 2) out.push({ id: 'auto:artist:' + na, name: '♫ Mix ' + a.name, desc: 'artista frecuente', tracks: shuffle(tr.map((t) => t.id)).slice(0, 40) });
     }
     const genres = new Map();

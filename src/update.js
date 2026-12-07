@@ -206,4 +206,4 @@ if ($LASTEXITCODE -ge 8) { L "ERROR al copiar"; Add-Type -AssemblyName Presentat
 if ((Test-Path $exe) -and -not $NoRestart) { Start-Process -FilePath $exe -WorkingDirectory $App; L "petalwave abierto de nuevo" }
 `;
 
-module.exports = { Updater, cmpVer };
+module.exports = { Updater, cmpVer, get };

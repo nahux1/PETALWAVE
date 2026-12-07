@@ -81,6 +81,25 @@ export async function loadPlaylists() {
   const j = await api.get('/api/playlists');
   D.playlists = j.items;
   bus.emit('pl:loaded');
+  fillMissing();
+}
+// canciones online de tus playlists que este equipo todavía no conoce (llegaron desde tu cuenta, el celular o un
+// código compartido): se piden título, artista y carátula a YouTube Music, de a 50, para que se vean y suenen
+let filling = false;
+async function fillMissing() {
+  if (filling) return;
+  const need = [...new Set(D.playlists.flatMap((p) => p.tracks || []).filter((id) => typeof id === 'string' && id.startsWith('yt_') && (!T(id) || T(id).unknown)).map((id) => id.slice(3)))];
+  if (!need.length) return;
+  filling = true;
+  try {
+    for (let i = 0; i < need.length; i += 50) {
+      const part = need.slice(i, i + 50);
+      try { const r = await api.get('/api/ytm/songs?ids=' + part.join(',')); for (const it of (r.tracks || r.items || [])) if (it.videoId) remoteTrack(it); } catch {}
+    }
+    // las que YouTube no devolvió igual aparecen (y se vuelven a pedir la próxima vez)
+    for (const v of need) if (!T('yt_' + v)) { const t = remoteTrack({ videoId: v, title: 'canción de YouTube', artists: [] }); t.unknown = true; }
+    bus.emit('pl:loaded');
+  } finally { filling = false; }
 }
 export async function loadAuto() {
   try { D.auto = (await api.get('/api/autoplaylists')).items; } catch { D.auto = []; }

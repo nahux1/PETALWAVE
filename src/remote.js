@@ -1,6 +1,8 @@
 // control remoto desde el celular: un servidor chico, aparte del principal (que sigue cerrado a la red), que escucha
 // en la WiFi de tu casa. El celular abre http://<ip-de-la-PC>:3738 (escaneando el QR de ajustes) y maneja la música.
 // Seguridad: sin la clave secreta del QR (128 bits) no se puede hacer nada; solo expone lo que suena y los botones.
+// Vincular el celular (/l/…): con OTRA clave (la del QR de "vincular PC y celular") el Petalwave del celular lee tu
+// biblioteca, escucha tus archivos por la WiFi y junta las playlists y los ♥. Nunca puede borrar ni cambiar archivos.
 'use strict';
 const http = require('http');
 const fs = require('fs');
@@ -11,9 +13,10 @@ const crypto = require('crypto');
 const CMDS = /^(toggle|play|pause|next|prev|like|shuffle|repeat|seek:\d+(\.\d+)?|vol:(0(\.\d+)?|1(\.0+)?)|jump:\d{1,4})$/;
 
 class Remote {
-  constructor({ port = 3738, mainPort, page, broadcast }) {
-    Object.assign(this, { port, mainPort, page, broadcast });
+  constructor({ port = 3738, mainPort, page, broadcast, link }) {
+    Object.assign(this, { port, mainPort, page, broadcast, link });
     this.server = null; this.token = ''; this.state = { title: '' }; this.stateAt = 0; this.fails = new Map(); this.error = '';
+    this.lastPhone = null;   // último celular vinculado que se conectó
   }
 
   // direcciones de esta PC en la red de tu casa (las que el celular puede abrir)
@@ -31,7 +34,7 @@ class Remote {
   status() { return { on: !!this.server, port: this.port, urls: this.server ? this.urls() : [], token: this.server ? this.token : '', error: this.error }; }
 
   start(token) {
-    this.token = token;
+    if (token != null) this.token = token;
     if (this.server) return Promise.resolve(this.status());
     return new Promise((ok) => {
       const s = http.createServer((req, res) => this.handle(req, res).catch(() => { try { res.writeHead(500); res.end(); } catch {} }));
@@ -43,13 +46,14 @@ class Remote {
 
   setState(st) { this.state = st || { title: '' }; this.stateAt = Date.now(); }
 
-  ok(req) {
+  ok(req, header = 'x-pw-key', secret = this.token) {
     const ip = req.socket.remoteAddress || '';
     const f = this.fails.get(ip) || { n: 0, at: 0 };
     if (f.n >= 10 && Date.now() - f.at < 10 * 60e3) return false;   // 10 claves mal: 10 minutos sin poder probar
-    const got = String(req.headers['x-pw-key'] || '');
-    const a = Buffer.from(got.padEnd(64).slice(0, 64)), b = Buffer.from(this.token.padEnd(64).slice(0, 64));
-    const good = !!this.token && got.length === this.token.length && crypto.timingSafeEqual(a, b);
+    secret = String(secret || '');
+    const got = String(req.headers[header] || '');
+    const a = Buffer.from(got.padEnd(64).slice(0, 64)), b = Buffer.from(secret.padEnd(64).slice(0, 64));
+    const good = !!secret && got.length === secret.length && crypto.timingSafeEqual(a, b);
     if (!good) this.fails.set(ip, { n: f.n + 1, at: Date.now() });
     else this.fails.delete(ip);
     return good;
@@ -63,6 +67,7 @@ class Remote {
       res.writeHead(200, { ...sec, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" });
       return fs.createReadStream(this.page).pipe(res);
     }
+    if (u.pathname.startsWith('/l/')) return this.linkHandle(req, res, u, sec, json);
     if (!u.pathname.startsWith('/r/')) { res.writeHead(404, sec); return res.end(); }
     if (!this.ok(req)) return json(401, { error: 'clave incorrecta: escaneá de nuevo el código de Petalwave' });
     if (req.method === 'GET' && u.pathname === '/r/state') {
@@ -87,6 +92,42 @@ class Remote {
         res.writeHead(r.statusCode, { ...sec, 'Content-Type': r.headers['content-type'] || 'image/jpeg' });
         r.pipe(res);
       }).on('error', () => { res.writeHead(502, sec); res.end(); });
+    }
+    res.writeHead(404, sec); res.end();
+  }
+
+  // ---------- celular vinculado ----------
+  async linkHandle(req, res, u, sec, json) {
+    const L = this.link;
+    if (!L || !L.key()) return json(403, { error: 'en la PC, la vinculación con el celular está apagada' });
+    if (!this.ok(req, 'x-pw-link', L.key())) return json(401, { error: 'clave incorrecta: escaneá de nuevo el código de vincular en la PC' });
+    this.lastPhone = { at: Date.now(), name: String(req.headers['x-pw-device'] || '').replace(/[^\w .\-]/g, '').slice(0, 40) };
+    const P = u.pathname;
+    if (req.method === 'GET' && P === '/l/hello') return json(200, { app: 'petalwave', name: os.hostname(), tracks: L.library().length });
+    if (req.method === 'GET' && P === '/l/library') return json(200, { items: L.library() });
+    if (req.method === 'GET' && P === '/l/playlists') return json(200, { items: L.playlists() });
+    if (req.method === 'POST' && P === '/l/playlists') {
+      let body = '';
+      for await (const c of req) { body += c; if (body.length > 4e6) return json(413, {}); }
+      let ops = [];
+      try { ops = JSON.parse(body).ops; } catch {}
+      if (!Array.isArray(ops) || ops.length > 500) return json(400, { error: 'pedido no válido' });
+      try { return json(200, { items: L.apply(ops) }); } catch (e) { return json(400, { error: e.message }); }
+    }
+    // tus archivos y sus carátulas: se piden al servidor principal de la PC (que sigue cerrado a la red)
+    const m = /^\/l\/(media|cover)\/([0-9a-f]{16})$/.exec(P);
+    if (req.method === 'GET' && m) {
+      const headers = { Host: '127.0.0.1:' + this.mainPort };
+      if (req.headers.range) headers.Range = req.headers.range;
+      const up = http.get({ host: '127.0.0.1', port: this.mainPort, path: `/${m[1]}/${m[2]}${m[1] === 'cover' ? '?s=300' : ''}`, headers }, (r) => {
+        const h = { ...sec };
+        for (const k of ['content-type', 'content-length', 'content-range', 'accept-ranges']) if (r.headers[k]) h[k] = r.headers[k];
+        res.writeHead(r.statusCode, h);
+        r.pipe(res);
+      });
+      up.on('error', () => { try { res.writeHead(502, sec); res.end(); } catch {} });
+      req.on('close', () => up.destroy());
+      return;
     }
     res.writeHead(404, sec); res.end();
   }

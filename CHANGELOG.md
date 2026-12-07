@@ -1,5 +1,16 @@
 # petalwave — registro de cambios
 
+## 2.26.0 — cuenta con Google Drive, PC + celular, «¿Qué suena?» y estadísticas online
+- **Cuenta (Google Drive `appDataFolder`)**: `src/gdrive.js` / `server.py g_*` — OAuth para apps instaladas con PKCE, vuelta a `http://127.0.0.1:<puerto>/gauth` (exenta de Sec-Fetch-Site, la protegen `state` + PKCE), scopes `openid email drive.appdata`, refresh token en `data/google.json`. Un archivo `petalwave-sync.json`; escritura con control de versión (409 si otro equipo guardó). Cliente en `ui/google-client.json` (fuera de git, entra en la versión con `ui/`). `ui/js/gsync.js`: merge de 3 vías por playlist (uid en Drive, "base" por equipo en `/api/gsync/state`), claves `yt:<id>` o `f:<título>|<artista>`, borrados y renombres, ediciones mínimas (no se tocan ids que el equipo no reconoce), lee la lista del servidor antes de juntar. Pruebas: `ui/js/tests/gsync.test.js` (19).
+- **Vincular PC y celular**: `/l/*` en el servidor de la red (`src/remote.js`, puerto 3738, clave propia de 256 bits): biblioteca, playlists, `media`/`cover` con Range. Android `link_*`: QR `PWL1.`, ids `lk_<id>` que suenan por `/lk/`, bajadas a `Música/Petalwave PC`, merge de 3 vías cada 10 min. Ids de playlist únicos (dos en el mismo ms) en los dos lados; `set` respeta ids que ya estaban.
+- **«¿Qué suena?»**: playlist automática (`recognize.js`), historial también en `/api/recog` (`data/recognized.json`).
+- **Estadísticas online**: `Stats` guarda datos de `yt_`/`lk_` al escucharlas (`meta`), `backfill()` único desde `taste.json`. `recsLocal` y los mixes usan también canciones online de tus playlists e historial. `fillMissing()` pide a YouTube Music los datos de canciones online desconocidas de tus playlists.
+- **Sonidos originales de TikTok**: `/api/tiktok/sound/<id>` (solo hosts de TikTok, primeros 3 MB) + huella como «¿qué suena?». Android: certificados de `certifi` para el CDN de TikTok.
+- **✈ mantener sin internet** por playlist (`offline.js keepSync`), **espacio libre mínimo** para las automáticas (`/api/disk`, `minFreeMB`, 1 GB), descargas inteligentes activadas por defecto.
+- **yt-dlp que se actualiza solo** (`src/ytdlpup.js`, `server.py ytdlp_*`) + aviso cuando YouTube falla (`YtHealth`, `ui/js/ythealth.js`).
+- Arreglos: `classList.toggle` con `undefined` invertía la marca del menú; los `.bat` del repo con CRLF (cmd elegía el `node.exe` equivocado en el firewall); playlists vacías con mensaje propio.
+- Android 1.21.0.
+
 ## 2.25.2 — Android: canciones online con la sesión de Google
 - Android sin runtime de JS + `cookiefile`: yt-dlp 2026.11.23 descarta los clientes sin desafío (no aceptan cookies) y los que quedan necesitan resolver `n`/firma → *"Requested format is not available"*. `server.py` `yt_tries()`: primero sin cookies (`_nocookies`), después con cookies y después `tv`/`mweb`/`web_safari`; lo usan `_resolve`, `stream_file` y las descargas. Probado con 4 videos que fallaban en un celular real.
 

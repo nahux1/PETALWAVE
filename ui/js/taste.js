@@ -193,11 +193,21 @@ function pick(scored, n, perArtist = 3) {
 }
 
 // ---------- recomendaciones de tu biblioteca ----------
+// "de tu biblioteca": tus archivos y también tus canciones online (las de tus playlists y ♥ y las que escuchaste),
+// sin repetir la misma canción (si tenés el archivo, va el archivo)
+function mySongs() {
+  const out = new Map();
+  for (const t of D.tracks) out.set(keyOf(t), t);
+  const add = (t) => { if (t && (t.remote || t.linked) && t.available !== false && !t.unknown) { const k = keyOf(t); if (k && !out.has(k)) out.set(k, t); } };
+  for (const p of D.playlists) for (const id of p.tracks || []) add(T(id));
+  for (const e of events) if (e.yt) add(T('yt_' + e.yt) || (e.ti && Date.now() - e.t < 90 * DAY ? remoteTrack({ videoId: e.yt, title: e.ti, artists: [e.a] }) : null)); else if (e.id) add(T(e.id));
+  return [...out.values()];
+}
 export function recsLocal(n = 40) {
   const p = profile();
   const now = Date.now();
   const scored = [];
-  for (const t of D.tracks) {
+  for (const t of mySongs()) {
     if (t.video || t.isVideo) continue;
     const k = keyOf(t);
     if (p.nope.has(k)) continue;
@@ -313,10 +323,10 @@ function moodMatch(f, mood) {
 }
 // compilados de una hora, "hits 2021", etc.: no son canciones
 const isCompilation = (it) => (it.duration || 0) > 600 || /\b(hits|continuo|nonstop|non-stop|mix 20\d\d|1 hour|1 hora|compilation|recopilaci[oó]n|full album)\b/i.test(it.title || '');
-// candidatas: tu biblioteca + lo último de "descubrí" + lo que se buscó para cada momento
+// candidatas: tu biblioteca (archivos y online) + lo último de "descubrí" + lo que se buscó para cada momento
 const extraIds = new Set();
 function candidates() {
-  const out = D.tracks.filter((t) => !t.video && !t.isVideo);
+  const out = mySongs().filter((t) => !t.video && !t.isVideo);   // tus archivos y tus canciones online
   const c = local.get(CACHE_KEY, null);
   if (c) for (const it of c.items) out.push(T('yt_' + it.videoId) || remoteTrack(it));
   for (const id of extraIds) { const t = T(id); if (t && !out.includes(t)) out.push(t); }

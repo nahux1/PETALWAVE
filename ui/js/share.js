@@ -98,7 +98,8 @@ export async function importDialog(onDone) {
 
 // ---------- lector de QR con la cámara ----------
 let stream = null, raf = 0;
-async function startScan(box) {
+// lector genérico: escanea un QR y lo pone en input (si el texto cumple re) y aprieta el botón principal
+export async function startScan(box, input = '#impCode', re = /PW1\./) {
   const wrap = box.querySelector('#scanBox'), vid = box.querySelector('#scanVid'), msg = box.querySelector('#scanMsg');
   wrap.hidden = false;
   try {
@@ -120,8 +121,8 @@ async function startScan(box) {
         if (r) text = r.data;
       }
     } catch {}
-    if (text && /PW1\./.test(text)) {
-      box.querySelector('#impCode').value = text;
+    if (text && re.test(text)) {
+      box.querySelector(input).value = text;
       msg.textContent = '✓ código leído';
       stopScan();
       box.querySelector('.mact .go').click();
@@ -131,7 +132,7 @@ async function startScan(box) {
   };
   loop();
 }
-function stopScan() {
+export function stopScan() {
   cancelAnimationFrame(raf);
   if (stream) { for (const t of stream.getTracks()) t.stop(); stream = null; }
 }

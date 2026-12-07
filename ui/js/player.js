@@ -63,7 +63,9 @@ function endSession(completed) {
   const s = sess; sess = null;
   if (s.sec < 2) return;
   const t = T(s.id);
-  api.post('/api/stats/play', { id: s.id, seconds: Math.round(s.sec), duration: t ? t.duration : 0, completed }).catch(() => {});
+  // las online no están en la biblioteca: van sus datos para que cuenten en estadísticas y recomendaciones
+  const meta = t && (t.remote || t.linked) ? { title: t.title, artist: t.artist, albumArtist: t.albumArtist, album: t.album, genre: t.genre, year: t.year, duration: t.duration, video: !!(t.video || t.isVideo) } : undefined;
+  api.post('/api/stats/play', { id: s.id, seconds: Math.round(s.sec), duration: t ? t.duration : 0, completed, meta }).catch(() => {});
   onListen(t, s.sec, completed);   // gustos: escuchada entera, a medias o saltada (taste.js)
   if (t && (completed || s.sec >= Math.min(30, (t.duration || 60) * 0.5))) D.plays[s.id] = (D.plays[s.id] || 0) + 1;
 }

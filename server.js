@@ -13,12 +13,14 @@ const { Sync } = require('./src/sync');
 const { Stats } = require('./src/stats');
 const { Lyrics } = require('./src/lyrics');
 const { Updater } = require('./src/update');
+const { YtdlpUpdater, YtHealth } = require('./src/ytdlpup');
 const { YTM } = require('./src/ytm');
 const { Streamer } = require('./src/stream');
 const { Spotify } = require('./src/spotify');
 const { TikTok } = require('./src/tiktok');
 const { Discord } = require('./src/discord');
 const { Remote, newToken } = require('./src/remote');
+const { GDrive } = require('./src/gdrive');
 const { Cast } = require('./src/cast');
 
 const PORT = +process.env.PORT || 3737;
@@ -84,17 +86,50 @@ const stats = new Stats({ dataDir: DATA, library });
 const ytm = new YTM({ root: ROOT, cookiesTxt: COOKIES_TXT });
 const streamer = new Streamer({ ytdlp: YTDLP, cookiesTxt: COOKIES_TXT, dataDir: DATA });
 if (S.offlineMaxMB) streamer.setMax(S.offlineMaxMB);
+// yt-dlp al día solo (una vez por día, o enseguida si YouTube empieza a fallar) + aviso en la interfaz
+const ytdlpUp = new YtdlpUpdater({ root: ROOT, dataDir: DATA, ytdlp: YTDLP, broadcast });
+streamer.health = new YtHealth({ broadcast, onBad: () => ytdlpUp.nudge() });
+ytdlpUp.start();
 const discord = new Discord();
 // control remoto desde el celular (ajustes → control remoto): servidor aparte en la red de la casa, con clave
-const remote = new Remote({ port: +process.env.PW_REMOTE_PORT || 3738, mainPort: PORT, page: path.join(UI, 'remote.html'), broadcast });
-if (S.remote && S.remote.on && S.remote.token) remote.start(S.remote.token);
+// vincular PC y celular (ajustes → vincular): el mismo servidor de la red, con otra clave (ver src/remote.js)
+const LINK_FIELDS = ['id', 'title', 'artist', 'albumArtist', 'album', 'duration', 'ext', 'video', 'ytId', 'size', 'year', 'genre', 'trackNo', 'discNo', 'hasCover', 'added'];
+const link = {
+  key: () => (S.link && S.link.on ? S.link.key || '' : ''),
+  library: () => library.list().map((t) => { const o = {}; for (const k of LINK_FIELDS) if (t[k] != null && t[k] !== '') o[k] = t[k]; return o; }),
+  playlists: () => playlists.data.items,
+  // el celular manda solo "crear" y "poner estas canciones" (nunca borra playlists)
+  apply(ops) {
+    const out = [];
+    for (const o of ops) {
+      if (!o || typeof o !== 'object') continue;
+      if (o.create && typeof o.create === 'object') { out.push(playlistOp({ create: { name: o.create.name, tracks: o.create.tracks } })); continue; }
+      if (typeof o.id !== 'string' || !Array.isArray(o.set)) continue;
+      if (o.id === 'liked' && !playlists.data.items.some((x) => x.id === 'liked')) { const now = Date.now(); playlists.data.items.unshift({ id: 'liked', name: 'Me gusta', liked: true, tracks: [], created: now, updated: now }); }
+      if (!playlists.data.items.some((x) => x.id === o.id)) continue;
+      // lo que ya estaba en la playlist se respeta aunque el archivo no esté ahora (disco desconectado, etc.)
+      const pl = playlists.data.items.find((x) => x.id === o.id), prev = new Set(pl.tracks);
+      pl.tracks = [...new Set(o.set.filter((id) => typeof id === 'string' && (okId(id) || prev.has(id))))];
+      pl.updated = Date.now();
+      out.push(pl);
+    }
+    playlists.save();
+    broadcast('pl', {});
+    return out;
+  },
+};
+const remote = new Remote({ port: +process.env.PW_REMOTE_PORT || 3738, mainPort: PORT, page: path.join(UI, 'remote.html'), broadcast, link });
+const lanWanted = () => !!((S.remote && S.remote.on && S.remote.token) || (S.link && S.link.on && S.link.key));
+if (lanWanted()) remote.start((S.remote && S.remote.on && S.remote.token) || '');
 if (S.discord && S.discordId) discord.configure(S.discordId);
 const spotify = new Spotify({ dataDir: DATA, port: PORT, ytm, broadcast });
 const tiktok = new TikTok({ dataDir: DATA, ytdlp: YTDLP });
-const callbackPage = (ok, msg) => `<!doctype html><meta charset="utf-8"><title>petalwave · Spotify</title>
+// cuenta de Petalwave (= tu cuenta de Google): playlists y ♥ guardados en tu Google Drive (ver src/gdrive.js)
+const gdrive = new GDrive({ dataDir: DATA, port: PORT, clientFile: path.join(UI, 'google-client.json') });
+const callbackPage = (ok, msg, what = 'Spotify', color = '#1db954') => `<!doctype html><meta charset="utf-8"><title>petalwave · ${what}</title>
 <body style="margin:0;height:100vh;display:grid;place-items:center;background:#0b0708;color:#ece6e6;font:15px 'JetBrains Mono',Consolas,monospace">
-<div style="text-align:center;max-width:520px;padding:30px;border:1.5px solid ${ok ? '#1db954' : '#d23a43'};border-radius:10px">
-<div style="font-size:42px">${ok ? '❀' : '✖'}</div><h2 style="color:${ok ? '#1db954' : '#f08a8f'}">${ok ? 'Spotify conectado' : 'no se pudo conectar'}</h2>
+<div style="text-align:center;max-width:520px;padding:30px;border:1.5px solid ${ok ? color : '#d23a43'};border-radius:10px">
+<div style="font-size:42px">${ok ? '❀' : '✖'}</div><h2 style="color:${ok ? color : '#f08a8f'}">${ok ? what + ' conectado' : 'no se pudo conectar'}</h2>
 <p>${msg}</p><p style="color:#9a8a8b">ya podés cerrar esta pestaña y volver a petalwave.</p></div></body>`;
 const lyrics = new Lyrics({ dataDir: DATA, library, ffprobe: FFPROBE, settings: getSettings, ytm });
 const updater = new Updater({ root: ROOT, dataDir: DATA, broadcast });
@@ -128,6 +163,11 @@ const playlists = new U.JsonStore(path.join(DATA, 'playlists.json'), () => ({ it
 const { Recognizer } = require('./src/recognize');
 const recognizer = new Recognizer({ dataDir: DATA });
 const taste = new U.JsonStore(path.join(DATA, 'taste.json'), () => ({ events: [] }));
+// canciones reconocidas con «¿qué suena?» (también quedan en la ventana; acá no se pierden y las usa la playlist)
+const recogStore = new U.JsonStore(path.join(DATA, 'recognized.json'), () => ({ items: [] }));
+const cleanRecog = (r) => (r && typeof r === 'object' && r.title && +r.at > 0 ? { at: +r.at, title: String(r.title).slice(0, 200), artist: String(r.artist || '').slice(0, 200), album: String(r.album || '').slice(0, 200), year: String(r.year || '').slice(0, 4), art: /^https:\/\//.test(r.art || '') ? String(r.art).slice(0, 500) : '', link: /^https:\/\//.test(r.link || '') ? String(r.link).slice(0, 500) : '', videoId: /^[\w-]{11}$/.test(r.videoId || '') ? r.videoId : undefined, by: String(r.by || '').slice(0, 20) } : null);
+// estadísticas: una sola vez se suman las escuchas online de antes (ver Stats.backfill)
+try { const n = stats.backfill(taste.data.events); if (n) console.log(`  estadísticas: ${n} escuchas online de antes`); } catch (e) { console.log('  estadísticas:', e.message); }
 const TASTE_KINDS = new Set(['play', 'skip', 'like', 'unlike', 'nope', 'pl', 'seed']);
 const cleanEvent = (e) => {
   if (!e || !TASTE_KINDS.has(e.k)) return null;
@@ -218,7 +258,9 @@ function playlistOp(b) {
   const find = (id) => { const p = items.find((x) => x.id === id); if (!p) throw new Error('No existe esa playlist'); return p; };
   const now = Date.now();
   if (b.create) {
-    const p = { id: 'p' + now.toString(36), name: String(b.create.name || 'nueva playlist').slice(0, 80), tracks: (b.create.tracks || []).filter(okId), created: now, updated: now };
+    let pid = 'p' + now.toString(36);
+    for (let n = 1; items.some((x) => x.id === pid); n++) pid = 'p' + now.toString(36) + n;   // varias en el mismo milisegundo (al juntar con el celular)
+    const p = { id: pid, name: String(b.create.name || 'nueva playlist').slice(0, 80), tracks: (b.create.tracks || []).filter(okId), created: now, updated: now };
     items.push(p);
     playlists.save();
     return p;
@@ -240,7 +282,8 @@ function playlistOp(b) {
   if (b.rename) p.name = String(b.rename).slice(0, 80);
   if (b.add) for (const id of [].concat(b.add)) if (okId(id) && !p.tracks.includes(id)) p.tracks.push(id);
   if (b.remove) { const r = new Set([].concat(b.remove)); p.tracks = p.tracks.filter((id) => !r.has(id)); }
-  if (Array.isArray(b.set)) p.tracks = b.set.filter(okId);
+  // al reemplazar la lista se respetan las que ya estaban aunque su archivo no esté ahora (disco desconectado, etc.)
+  if (Array.isArray(b.set)) { const prev = new Set(p.tracks); p.tracks = [...new Set(b.set.filter((id) => typeof id === 'string' && (okId(id) || prev.has(id))))]; }
   if (b.delete) playlists.data.items = items.filter((x) => x !== p);
   p.updated = now;
   playlists.save();
@@ -309,6 +352,11 @@ async function route(req, res) {
     formats: { audio: AUDIO_FORMATS, video: VIDEO_QUALITIES },
   });
   if (p === '/api/sys') return U.json(res, 200, sysStats());
+  // espacio libre donde se guardan las descargas (las automáticas paran antes de llenar el disco)
+  if (p === '/api/disk') {
+    try { const s = fs.statfsSync(S.downloadDir); return U.json(res, 200, { free: s.bavail * s.bsize, total: s.blocks * s.bsize }); }
+    catch (e) { return U.json(res, 200, { free: null, error: e.message }); }
+  }
   // el programa de escritorio pide un cierre ordenado (guarda todo antes de salir)
   // ---------- actualizaciones (GitHub Releases) ----------
   if (p === '/api/update' && M === 'GET') {
@@ -317,6 +365,10 @@ async function route(req, res) {
   }
   if (p === '/api/update/apply' && M === 'POST') {
     try { return U.json(res, 200, await updater.apply()); } catch (e) { return U.json(res, 400, { error: e.message }); }
+  }
+  if (p === '/api/ytdlp' && M === 'GET') return U.json(res, 200, { ...ytdlpUp.info(), health: streamer.health.state() });
+  if (p === '/api/ytdlp/check' && M === 'POST') {
+    try { return U.json(res, 200, await ytdlpUp.check()); } catch (e) { return U.json(res, 200, { updated: false, error: e.message }); }
   }
   if (p === '/api/quit' && M === 'POST') { U.json(res, 200, { ok: true }); setTimeout(shutdown, 50); return; }
   if (p === '/api/stream') {
@@ -328,15 +380,30 @@ async function route(req, res) {
   }
 
   // ---------- control remoto desde el celular ----------
-  if (p === '/api/remote' && M === 'GET') return U.json(res, 200, remote.status());
+  if (p === '/api/remote' && M === 'GET') return U.json(res, 200, { ...remote.status(), on: !!(S.remote && S.remote.on && remote.server), urls: S.remote && S.remote.on ? remote.urls() : [] });
   if (p === '/api/remote/config' && M === 'POST') {
     const b = await body();
     S.remote = S.remote || {};
     if (b.regen === true || !S.remote.token) S.remote.token = newToken();
     S.remote.on = b.on === true;
     settings.save();
-    if (S.remote.on) { if (b.regen === true) remote.stop(); await remote.start(S.remote.token); } else remote.stop();
-    return U.json(res, 200, remote.status());
+    remote.token = S.remote.on ? S.remote.token : '';
+    if (b.regen === true) remote.stop();
+    if (lanWanted()) await remote.start(); else remote.stop();
+    return U.json(res, 200, { ...remote.status(), on: !!S.remote.on, token: S.remote.on ? S.remote.token : '' });
+  }
+  // ---------- vincular PC y celular ----------
+  const linkStatus = () => { const st = remote.status(); return { on: !!(S.link && S.link.on), running: st.on, urls: st.urls, key: link.key(), name: os.hostname(), error: st.error, phone: remote.lastPhone, tracks: library.list().length }; };
+  if (p === '/api/link' && M === 'GET') return U.json(res, 200, linkStatus());
+  if (p === '/api/link/config' && M === 'POST') {
+    const b = await body();
+    S.link = S.link || {};
+    if (b.regen === true || !S.link.key) S.link.key = newToken() + newToken();
+    S.link.on = b.on === true;
+    settings.save();
+    if (b.regen === true) { remote.stop(); remote.lastPhone = null; }
+    if (lanWanted()) await remote.start(); else remote.stop();
+    return U.json(res, 200, linkStatus());
   }
   if (p === '/api/remote/state' && M === 'POST') { const b = await body(); if (b.state && typeof b.state === 'object') remote.setState(b.state); return U.json(res, 200, { ok: true }); }
 
@@ -543,6 +610,15 @@ async function route(req, res) {
     try { return U.json(res, 200, await recognizer.recognize(buf, mime)); }
     catch (e) { return U.json(res, e.code === 'NO_TOKEN' ? 412 : 502, { error: e.message, needToken: e.code === 'NO_TOKEN' }); }
   }
+  if (p === '/api/recog' && M === 'GET') return U.json(res, 200, { items: recogStore.data.items });
+  if (p === '/api/recog' && M === 'POST') {
+    const b = (await body()) || {};
+    const have = new Map(recogStore.data.items.map((r) => [r.at + '|' + r.title, r]));
+    for (const r of (Array.isArray(b.items) ? b.items : []).slice(0, 500).map(cleanRecog).filter(Boolean)) { const k = r.at + '|' + r.title; have.set(k, { ...(have.get(k) || {}), ...r, videoId: r.videoId || (have.get(k) || {}).videoId }); }
+    recogStore.data.items = [...have.values()].sort((a, c) => c.at - a.at).slice(0, 1000);
+    recogStore.save();
+    return U.json(res, 200, { items: recogStore.data.items });
+  }
   if (p === '/api/taste' && M === 'GET') return U.json(res, 200, { events: taste.data.events });
   if (p === '/api/taste' && M === 'POST') {
     const b = await body();
@@ -630,6 +706,27 @@ async function route(req, res) {
     return U.json(res, 404, { error: 'no existe' });
   }
 
+  // ---------- cuenta de Petalwave con Google (playlists y ♥ en tu Google Drive) ----------
+  if (p === '/gauth') {
+    let ok = true, msg = '';
+    try { const s = await gdrive.callback(u.searchParams); msg = 'sesión iniciada' + (s.email ? ' como <b>' + s.email.replace(/[<>&"]/g, '') + '</b>' : '') + '. Tus playlists y ♥ se van a juntar en todos tus Petalwave.'; broadcast('gsync', s); }
+    catch (e) { ok = false; msg = String(e.message).replace(/[<>&]/g, ''); }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(callbackPage(ok, msg, 'Google', '#8ab4f8'));
+  }
+  if (p.startsWith('/api/gsync')) {
+    try {
+      if (p === '/api/gsync' && M === 'GET') return U.json(res, 200, gdrive.status());
+      if (p === '/api/gsync/login' && M === 'POST') return U.json(res, 200, { url: gdrive.loginUrl() });
+      if (p === '/api/gsync/logout' && M === 'POST') return U.json(res, 200, gdrive.logout());
+      if (p === '/api/gsync/doc' && M === 'GET') return U.json(res, 200, await gdrive.read());
+      // qué playlist de este equipo es cuál en tu Drive (lo usa ui/js/gsync.js)
+      if (p === '/api/gsync/state' && M === 'GET') return U.json(res, 200, gdrive.store.data.state || {});
+      if (p === '/api/gsync/state' && M === 'POST') { const b = await U.readBody(req, 8e6); if (!b || b.__tooBig || !gdrive.store.data.refresh) return U.json(res, 400, { error: 'no se pudo guardar' }); gdrive.store.data.state = b; gdrive.store.save(); return U.json(res, 200, { ok: true }); }
+      if (p === '/api/gsync/doc' && M === 'POST') { const b = (await U.readBody(req, 8e6)) || {}; if (b.__tooBig) return U.json(res, 413, { error: 'demasiados datos' }); return U.json(res, 200, await gdrive.write(b.doc, b.version)); }
+    } catch (e) { return U.json(res, e.status || 400, { error: e.message }); }
+    return U.json(res, 404, { error: 'no existe' });
+  }
   // ---------- Spotify (sesión oficial; el audio sale de YouTube Music, nunca de Spotify) ----------
   if (p === '/spotify/callback') {
     let ok = true, msg = '';
@@ -643,6 +740,13 @@ async function route(req, res) {
   if (p === '/api/tiktok/music' && M === 'POST') {
     const b = await body();
     return U.json(res, 200, { items: await tiktok.music(b.ids) });
+  }
+  if ((mm = m(/^\/api\/tiktok\/sound\/(\d{8,25})$/))) {
+    try {
+      const r = await tiktok.sound(mm[1]);
+      res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': r.buf.length, 'Cache-Control': 'no-store', 'X-Music-Id': encodeURIComponent(r.musicId) });
+      return res.end(r.buf);
+    } catch (e) { return U.json(res, 502, { error: e.message }); }
   }
   if (p.startsWith('/api/spotify/')) {
     try {
@@ -741,6 +845,7 @@ function allowed(req) {
   if (!OK_HOSTS.has(String(req.headers.host || '').toLowerCase())) return 'host';
   // la vuelta del inicio de sesión de Spotify llega desde accounts.spotify.com; la protegen el "state" y PKCE
   if (req.method === 'GET' && /^\/spotify\/callback(\?|$)/.test(req.url || '')) return null;
+  if (req.method === 'GET' && /^\/gauth(\?|$)/.test(req.url || '')) return null;   // vuelta de Google (también con state y PKCE)
   const site = req.headers['sec-fetch-site'];
   if (site && site !== 'same-origin' && site !== 'none') return 'sitio';
   const origin = req.headers.origin;

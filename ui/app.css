@@ -1242,3 +1242,4 @@ body.karaoke .fright .ln.past{opacity:.25}
 .tt-acc .av{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,#25f4ee,#fe2c55);color:#fff;font-style:normal;font-size:20px}
 .tt-acc>div{display:flex;flex-direction:column;min-width:0}.tt-acc .sp{flex:1}
 .tt-where{padding:8px 12px;border-radius:var(--r-sm);background:color-mix(in srgb,var(--ac) 12%,transparent);margin:4px 0 8px}
+.tt-orig{display:flex;gap:12px;align-items:center;padding:10px 12px;border:1px dashed var(--bd);border-radius:var(--r);margin:8px 0;flex-wrap:wrap}.tt-orig>div{display:flex;flex-direction:column;flex:1;min-width:200px}

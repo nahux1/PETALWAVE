@@ -355,12 +355,67 @@ def main_artist(t):
     return re.split(r"\s*(?:,|&| feat\.? | ft\.? | x | y )\s*", (t.get("albumArtist") or t.get("artist") or ""), flags=re.I)[0].strip()
 
 
+STATS_ONLINE = re.compile(r"yt_[\w-]{11}|lk_[0-9a-f]{16}")
+
+
 class Stats:
     def __init__(self):
         self.store = JsonStore(os.path.join(D["data"], "stats.json"), lambda: {"tracks": {}, "days": {}, "log": []})
+        self.store.data.setdefault("meta", {})
+
+    # canciones online (yt_… / lk_…): no están en la biblioteca, sus datos se guardan acá al escucharlas
+    def get(self, tid):
+        return LIB.tracks.get(tid) or self.store.data["meta"].get(tid)
+
+    def remember(self, tid, m):
+        if not STATS_ONLINE.fullmatch(str(tid or "")) or not isinstance(m, dict) or not m.get("title"):
+            return self.store.data["meta"].get(tid)
+        s = lambda v, n=200: str(v if v is not None else "")[:n]  # noqa: E731
+        try:
+            yr = int(m.get("year") or 0) or None
+            du = float(m.get("duration") or 0)
+        except (TypeError, ValueError):
+            yr, du = None, 0
+        t = {"id": tid, "online": True, "title": s(m.get("title")), "artist": s(m.get("artist")), "albumArtist": s(m.get("albumArtist")), "album": s(m.get("album")),
+             "genre": s(m.get("genre"), 80), "year": yr, "duration": du, "video": bool(m.get("video"))}
+        self.store.data["meta"][tid] = t
+        return t
+
+    def online(self):
+        return list(self.store.data["meta"].values())
+
+    def backfill(self, events):
+        """una sola vez: las escuchas online de antes salen del registro de gustos (taste.json)"""
+        d = self.store.data
+        if d.get("backfilled"):
+            return 0
+        n = 0
+        for e in events or []:
+            tid = str((e or {}).get("id") or "")
+            try:
+                sec, at = float(e.get("s") or 0), int(e.get("t") or 0)
+            except (TypeError, ValueError):
+                continue
+            if e.get("k") != "play" or not STATS_ONLINE.fullmatch(tid) or sec <= 0 or not at:
+                continue
+            if tid not in d["meta"] and e.get("ti"):
+                self.remember(tid, {"title": e.get("ti"), "artist": e.get("a"), "genre": e.get("g"), "year": e.get("y"), "duration": e.get("d")})
+            s = d["tracks"].setdefault(tid, {"plays": 0, "seconds": 0, "first": at, "last": 0, "skips": 0})
+            s["plays"] += 1
+            s["seconds"] += sec
+            s["last"] = max(s["last"], at)
+            s["first"] = min(s["first"], at)
+            k = day_key(at / 1000)
+            d["days"][k] = d["days"].get(k, 0) + sec
+            d["log"].append([at, tid, round(sec)])
+            n += 1
+        d["log"] = sorted(d["log"], key=lambda x: x[0])[-8000:]
+        d["backfilled"] = int(time.time() * 1000)
+        self.store.save()
+        return n
 
     def record(self, b):
-        t = LIB.tracks.get(b.get("id"))
+        t = LIB.tracks.get(b.get("id")) or self.remember(b.get("id"), b.get("meta"))
         try:
             sec = float(b.get("seconds") or 0)
             float(b.get("duration") or 0)
@@ -396,11 +451,11 @@ class Stats:
         log = [e for e in d["log"] if e[0] >= since]
         pt, pa, pb, secs = {}, {}, {}, 0
         for _, tid, sec in log:
-            t = LIB.tracks.get(tid)
+            t = self.get(tid)
             if not t:
                 continue
             secs += sec
-            x = pt.setdefault(tid, {"id": tid, "plays": 0, "seconds": 0}); x["plays"] += 1; x["seconds"] += sec
+            x = pt.setdefault(tid, {"id": tid, "title": t.get("title"), "artist": t.get("artist"), "plays": 0, "seconds": 0}); x["plays"] += 1; x["seconds"] += sec
             a = main_artist(t) or "—"
             x = pa.setdefault(a, {"name": a, "plays": 0, "seconds": 0, "cover": tid}); x["plays"] += 1; x["seconds"] += sec
             if t.get("album"):
@@ -426,12 +481,12 @@ class Stats:
 
     def similar(self, seed_id, n=25):
         import random
-        seed = LIB.tracks.get(seed_id)
+        seed = self.get(seed_id)
         if not seed:
             return []
         sa, sg, salb = norm(main_artist(seed)), norm(seed.get("genre")), norm(seed.get("album"))
         out = []
-        for t in LIB.tracks.values():
+        for t in list(LIB.tracks.values()) + self.online():
             if t["id"] == seed_id or t.get("video"):
                 continue
             s = 0.0
@@ -454,7 +509,8 @@ class Stats:
         lib = [t for t in LIB.tracks.values() if not t.get("video")]
         st = self.store.data["tracks"]
         out = []
-        top = sorted([t for t in lib if st.get(t["id"], {}).get("plays")], key=lambda t: -st[t["id"]]["plays"])[:50]
+        played = lib + [t for t in self.online() if not t.get("video")]   # también lo que escuchás online
+        top = sorted([t for t in played if st.get(t["id"], {}).get("plays")], key=lambda t: -st[t["id"]]["plays"])[:50]
         if top:
             out.append({"id": "auto:top", "name": "🔥 Más escuchadas", "desc": "tus canciones con más reproducciones", "tracks": [t["id"] for t in top]})
         rec = sorted(lib, key=lambda t: -(t.get("added") or 0))[:50]
@@ -465,6 +521,22 @@ class Stats:
             random.shuffle(never)
             out.append({"id": "auto:never", "name": "◌ Sin escuchar", "desc": "canciones que todavía no reproduciste", "tracks": never[:50]})
         return out
+
+
+def clean_recog(r):
+    if not isinstance(r, dict) or not r.get("title"):
+        return None
+    try:
+        at = int(r.get("at") or 0)
+    except (TypeError, ValueError):
+        return None
+    if at <= 0:
+        return None
+    s = lambda v, n=200: str(v or "")[:n]  # noqa: E731
+    url = lambda v: s(v, 500) if str(v or "").startswith("https://") else ""  # noqa: E731
+    vid = r.get("videoId") if re.fullmatch(r"[\w-]{11}", str(r.get("videoId") or "")) else None
+    return {"at": at, "title": s(r.get("title")), "artist": s(r.get("artist")), "album": s(r.get("album")), "year": s(r.get("year"), 4),
+            "art": url(r.get("art")), "link": url(r.get("link")), "videoId": vid, "by": s(r.get("by"), 20)}
 
 
 # gustos: señales de escucha para las recomendaciones (las calcula la interfaz, ui/js/taste.js)
@@ -578,9 +650,13 @@ def audd_recognize(audio, mime):
 def playlist_op(b):
     items = PL.data["items"]
     now = int(time.time() * 1000)
-    ok = lambda i: isinstance(i, str) and (re.fullmatch(r"[0-9a-f]{16}", i) or re.fullmatch(r"yt_[\w-]{11}", i))  # noqa: E731
+    ok = lambda i: isinstance(i, str) and (re.fullmatch(r"[0-9a-f]{16}", i) or re.fullmatch(r"yt_[\w-]{11}", i) or re.fullmatch(r"lk_[0-9a-f]{16}", i))  # noqa: E731
     if b.get("create"):
-        p = {"id": "p" + format(now, "x"), "name": str(b["create"].get("name") or "nueva playlist")[:80], "tracks": [i for i in b["create"].get("tracks") or [] if ok(i)], "created": now, "updated": now}
+        pid, n = "p" + format(now, "x"), 0
+        while any(x["id"] == pid for x in items):   # dos playlists en el mismo milisegundo (al juntar con la PC)
+            n += 1
+            pid = "p%x%d" % (now, n)
+        p = {"id": pid, "name": str(b["create"].get("name") or "nueva playlist")[:80], "tracks": [i for i in b["create"].get("tracks") or [] if ok(i)], "created": now, "updated": now}
         items.append(p)
         PL.save()
         return p
@@ -667,6 +743,22 @@ def annotate_list(o):
     if isinstance(o, dict) and o.get("tracks"):
         annotate(o["tracks"])
     return o
+
+
+# archivos: siempre cerrados (abiertos sin cerrar se acumulan y en Android pueden trabar la app)
+def read_text(f):
+    with open(f, encoding="utf-8", errors="replace") as h:
+        return h.read()
+
+
+def write_text(f, txt):
+    with open(f, "w", encoding="utf-8") as h:
+        h.write(txt)
+
+
+def write_bytes(f, data):
+    with open(f, "wb") as h:
+        h.write(data)
 
 
 # ======================= streaming online =======================
@@ -882,10 +974,181 @@ def _resolve(vid):
                 exp = int((q.get("expire") or [time.time() + 5 * 3600])[0])
                 c = {"url": url, "exp": exp, "headers": info.get("http_headers") or {}, "mime": (q.get("mime") or ["audio/mp4"])[0]}
                 _streams[vid] = c
+                YTH.ok()
                 return c
         except Exception as e:  # noqa: BLE001
             err = e
-    raise RuntimeError(str(err or "no se pudo obtener el audio")[:300])
+    msg = str(err or "no se pudo obtener el audio")[:300]
+    if not re.search(r"unavailable|private|removed|copyright|not available in your country", msg, re.I):
+        YTH.fail(vid, msg)   # un video borrado no es culpa de YouTube/yt-dlp
+    raise RuntimeError(msg)
+
+
+# ======================= yt-dlp al día =======================
+# El yt-dlp que viene en el APK no se puede cambiar, pero Python puede importar yt-dlp desde su versión de un solo
+# archivo (un .zip que publica yt-dlp en GitHub). Una vez por día (y enseguida si YouTube empieza a fallar) se mira
+# la última versión; si es más nueva se baja a data/ytdlp/yt-dlp.zip, se verifica su SHA-256 contra SHA2-256SUMS de
+# esa misma versión y que adentro esté yt_dlp. Se usa desde el próximo arranque (o ya, si YouTube está fallando).
+YTDLP_REPO = "yt-dlp/yt-dlp"
+_ytdlp_lock = threading.Lock()
+YTDLP = {"bundled": None, "active": None, "path": None, "lastCheck": 0, "lastError": "", "busy": False}
+
+
+def _vt(v):
+    return tuple(int(x) for x in re.findall(r"\d+", str(v or ""))[:4])
+
+
+def _ytdlp_dir():
+    return os.path.join(D["data"], "ytdlp")
+
+
+def _ytdlp_state(save=None):
+    f = os.path.join(_ytdlp_dir(), "estado.json")
+    if save is not None:
+        os.makedirs(_ytdlp_dir(), exist_ok=True)
+        write_text(f, json.dumps(save))
+        return save
+    try:
+        return json.loads(read_text(f))
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _purge_ytdlp():
+    import sys
+    for k in [k for k in sys.modules if k == "yt_dlp" or k.startswith("yt_dlp.")]:
+        del sys.modules[k]
+
+
+def ytdlp_use_update():
+    """al arrancar (antes de importar yt_dlp): si hay un yt-dlp bajado más nuevo que el del APK, se usa ese"""
+    import sys
+    try:
+        from importlib.metadata import version as _ver
+        YTDLP["bundled"] = _ver("yt-dlp")
+    except Exception:  # noqa: BLE001
+        try:
+            import yt_dlp.version as _v
+            YTDLP["bundled"] = _v.__version__
+        except Exception:  # noqa: BLE001
+            pass
+        _purge_ytdlp()
+    YTDLP["active"] = YTDLP["bundled"]
+    st = _ytdlp_state()
+    z = os.path.join(_ytdlp_dir(), "yt-dlp.zip")
+    if os.path.exists(z) and st.get("version") and _vt(st["version"]) > _vt(YTDLP["bundled"]):
+        if z not in sys.path:
+            sys.path.insert(0, z)
+        YTDLP.update(active=st["version"], path=z)
+    YTDLP["lastCheck"] = st.get("lastCheck", 0)
+
+
+def _zip_version(f):
+    import zipfile
+    with zipfile.ZipFile(f) as zf:
+        m = re.search(r"__version__\s*=\s*['\"]([\d.]+)['\"]", zf.read("yt_dlp/version.py").decode("utf-8", "replace"))
+        return m.group(1) if m else None
+
+
+def _gh_get(url, timeout=30):
+    req = urllib.request.Request(url, headers={"User-Agent": "petalwave-android", "Accept": "application/vnd.github+json, */*"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        host = urllib.parse.urlparse(r.geturl()).hostname or ""
+        if not (host == "github.com" or host.endswith(".github.com") or host.endswith(".githubusercontent.com")):
+            raise RuntimeError("descarga desde un lugar no permitido: " + host)
+        return r.read()
+
+
+def ytdlp_check(now=False):
+    """mira si hay un yt-dlp nuevo y lo baja. now=True: si se bajó, usarlo ya (YouTube está fallando)"""
+    if YTDLP["busy"]:
+        return {"busy": True}
+    with _ytdlp_lock:
+        YTDLP["busy"] = True
+        st = _ytdlp_state()
+        st["lastCheck"] = YTDLP["lastCheck"] = time.time()
+        try:
+            rel = json.loads(_gh_get("https://api.github.com/repos/%s/releases/latest" % YTDLP_REPO).decode("utf-8"))
+            tag = str(rel.get("tag_name") or "")
+            if not re.match(r"^\d{4}\.\d{2}\.\d{2}(\.\d+)?$", tag):
+                raise RuntimeError("versión de yt-dlp rara: " + tag)
+            if _vt(tag) <= _vt(YTDLP["active"]):
+                st["lastError"] = YTDLP["lastError"] = ""
+                return {"updated": False, "current": YTDLP["active"], "latest": tag}
+            base = "https://github.com/%s/releases/download/%s/" % (YTDLP_REPO, tag)
+            sums = _gh_get(base + "SHA2-256SUMS").decode("utf-8", "replace")
+            want = next((l.split()[0] for l in sums.splitlines() if len(l.split()) == 2 and l.split()[1].lstrip("*") == "yt-dlp"), "")
+            if not re.match(r"^[0-9a-fA-F]{64}$", want):
+                raise RuntimeError("SHA2-256SUMS sin yt-dlp")
+            data = _gh_get(base + "yt-dlp", timeout=120)
+            if hashlib.sha256(data).hexdigest().lower() != want.lower():
+                raise RuntimeError("el yt-dlp bajado no coincide con su SHA-256")
+            os.makedirs(_ytdlp_dir(), exist_ok=True)
+            tmp = os.path.join(_ytdlp_dir(), "yt-dlp.zip.nuevo")
+            write_bytes(tmp, data)
+            v = _zip_version(tmp)
+            if not v or _vt(v) <= _vt(YTDLP["active"]):
+                os.remove(tmp)
+                raise RuntimeError("el yt-dlp bajado no tiene una versión nueva adentro")
+            z = os.path.join(_ytdlp_dir(), "yt-dlp.zip")
+            if now or not YTDLP["path"]:
+                os.replace(tmp, z)
+            else:   # el zip viejo está en uso: el nuevo queda listo para el próximo arranque
+                os.replace(tmp, z + ".listo")
+            st.update(version=v, lastUpdate=time.time(), lastError="")
+            YTDLP["lastError"] = ""
+            if now:
+                import sys
+                sys.path[:] = [x for x in sys.path if not x.endswith(os.sep + "yt-dlp.zip")]
+                sys.path.insert(0, z)
+                _purge_ytdlp()
+                _streams.clear()
+                YTDLP.update(active=v, path=z)
+            broadcast("ytdlp", {"updated": True, "to": v, "now": bool(now)})
+            return {"updated": True, "to": v}
+        except Exception as e:  # noqa: BLE001
+            st["lastError"] = YTDLP["lastError"] = str(e)[:200]
+            return {"updated": False, "error": YTDLP["lastError"]}
+        finally:
+            _ytdlp_state(st)
+            YTDLP["busy"] = False
+
+
+def ytdlp_loop():
+    time.sleep(90)   # un rato después de abrir, para no demorar el arranque
+    while True:
+        if time.time() - YTDLP["lastCheck"] > 24 * 3600:
+            ytdlp_check()
+        time.sleep(3 * 3600)
+
+
+class YtHealth:
+    """3 canciones distintas sin audio en 15 min = YouTube cambió algo: avisa a la interfaz y busca un yt-dlp nuevo"""
+
+    def __init__(self):
+        self.fails, self.bad, self.msg = {}, False, ""
+
+    def fail(self, vid, msg):
+        now = time.time()
+        self.fails = {k: t for k, t in self.fails.items() if now - t < 900}
+        self.fails[vid] = now
+        if len(self.fails) >= 3 and not self.bad:
+            self.bad, self.msg = True, str(msg)[:200]
+            broadcast("ythealth", self.state())
+            if time.time() - YTDLP["lastCheck"] > 3600:
+                threading.Thread(target=ytdlp_check, kwargs={"now": True}, daemon=True).start()
+
+    def ok(self):
+        self.fails = {}
+        if self.bad:
+            self.bad, self.msg = False, ""
+            broadcast("ythealth", self.state())
+
+    def state(self):
+        return {"bad": self.bad, "msg": self.msg}
+
+
+YTH = YtHealth()
 
 
 # ======================= letras =======================
@@ -933,13 +1196,13 @@ def lyrics(tid, meta):
         base = os.path.splitext(t["path"])[0]
         for ext in (".lrc", ".txt"):
             if os.path.exists(base + ext):
-                txt = open(base + ext, encoding="utf-8", errors="replace").read()
+                txt = read_text(base + ext)
                 return {"source": "archivo " + os.path.basename(base + ext), "synced": bool(re.search(r"\[\d{1,2}:\d{2}", txt)), "text": txt}
     cache = os.path.join(D["data"], "lyrics", "a-" + re.sub(r"[^\w-]", "_", tid) + ".json")
     only = str(meta.get("off") or "") == "1"   # sin internet: solo lo que ya quedó guardado
     if os.path.exists(cache):
         try:
-            c = json.load(open(cache, encoding="utf-8"))
+            c = json.loads(read_text(cache))
             if c.get("text") or only or time.time() - c.get("at", 0) < 3 * 86400:
                 return c if c.get("text") else {"none": True, "online": True, "ytm": True}
         except Exception:  # noqa: BLE001
@@ -990,7 +1253,7 @@ def lyrics(tid, meta):
     if not res and neterr:   # falló la conexión: no anotar "no hay letra" (antes quedaba así 3 días)
         return {"none": True, "online": True, "ytm": True, "ytId": bool(t.get("ytId")), "neterr": True}
     os.makedirs(os.path.dirname(cache), exist_ok=True)
-    json.dump({**(res or {}), "at": time.time()}, open(cache, "w", encoding="utf-8"), ensure_ascii=False)
+    write_text(cache, json.dumps({**(res or {}), "at": time.time()}, ensure_ascii=False))
     return res or {"none": True, "online": True, "ytm": True, "ytId": bool(t.get("ytId"))}
 
 
@@ -1036,6 +1299,43 @@ def _json_obj_at(h, i):
             if d == 0:
                 return json.loads(h[i:k + 1])
     return None
+
+
+_SSL = []
+
+
+def ssl_ctx():
+    """certificados de certifi (viene con requests): algunos servidores de TikTok no validan con los del sistema"""
+    if not _SSL:
+        import ssl
+        try:
+            import certifi
+            _SSL.append(ssl.create_default_context(cafile=certifi.where()))
+        except Exception:  # noqa: BLE001
+            _SSL.append(ssl.create_default_context())
+    return _SSL[0]
+
+
+TT_SOUND_HOST = re.compile(r"(^|\.)(tiktokcdn\.com|tiktokcdn-us\.com|tiktokcdn-eu\.com|tiktokv\.com|tiktok\.com|muscdn\.com|ibytedtos\.com|byteoversea\.com)$")
+
+
+def tiktok_sound(vid):
+    """el audio del sonido de un video (primeros ~3 MB), para reconocer los "sonidos originales" con la huella"""
+    if not re.fullmatch(r"\d{8,25}", str(vid)):
+        raise RuntimeError("video no válido")
+    req = urllib.request.Request("https://www.tiktok.com/@_/video/" + vid, headers={"User-Agent": TT_UA, "Accept-Language": "es-AR,es;q=0.9,en;q=0.8"})
+    with urllib.request.urlopen(req, timeout=25) as r:
+        h = r.read(3_000_000).decode("utf-8", "replace")
+    i = h.find('"music":{')
+    mu = _json_obj_at(h, i + 8) if i >= 0 else None
+    if not mu or not mu.get("playUrl"):
+        raise RuntimeError("el video ya no existe" if re.search(r'"statusCode":(10204|10216|10222|10101)', h) else "el video no trae su sonido")
+    u = urllib.parse.urlparse(mu["playUrl"])
+    if u.scheme != "https" or not TT_SOUND_HOST.search(u.hostname or ""):
+        raise RuntimeError("sonido en un servidor desconocido")
+    req = urllib.request.Request(mu["playUrl"], headers={"User-Agent": TT_UA, "Referer": "https://www.tiktok.com/"})
+    with urllib.request.urlopen(req, timeout=30, context=ssl_ctx()) as r:
+        return r.read(3_000_000), str(mu.get("id") or "")
 
 
 def tiktok_one(x):
@@ -1616,6 +1916,568 @@ def update_info(force=False):
         return {"current": APP_VERSION, "error": "no se pudo consultar GitHub: " + str(e)[:120]}
 
 
+# ======================= vincular PC y celular =======================
+# El celular se conecta al Petalwave de la PC por la WiFi de tu casa (http://<ip-de-la-PC>:3738/l/…), con la clave
+# del QR de "vincular" (ajustes de la PC). Con eso:
+# - ves la biblioteca de la PC y la escuchás desde acá (los archivos viajan por la WiFi, ids "lk_<id de la PC>");
+# - bajás al celular las que quieras;
+# - las playlists y los ♥ se juntan en los dos lados (lo que agregás o sacás en uno se agrega o se saca en el otro).
+# Nunca se borra una playlist del otro lado ni ningún archivo.
+LINK = None
+_link_lock = threading.Lock()
+_link_lib = {"at": 0, "items": None, "byid": {}, "keys": {}}
+_link_dl = {"busy": False, "done": 0, "total": 0, "fail": 0, "cur": "", "stop": False}
+_link_state = {"online": None, "at": 0, "error": ""}
+LK_ID = re.compile(r"[0-9a-f]{16}")
+
+
+def link_on():
+    return bool(LINK and LINK.data.get("key") and LINK.data.get("url"))
+
+
+def link_req(path, body=None, timeout=15, url=None, key=None, raw=False, headers=None):
+    base = (url or LINK.data.get("url") or "").rstrip("/")
+    h = {"X-PW-Link": key or LINK.data.get("key") or "", "X-PW-Device": "Android"}
+    h.update(headers or {})
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        h["Content-Type"] = "application/json"
+    req = urllib.request.Request(base + path, data=data, headers=h, method="POST" if data is not None else "GET")
+    try:
+        r = urllib.request.urlopen(req, timeout=timeout)
+    except urllib.error.HTTPError as e:
+        msg = ""
+        try:
+            msg = json.loads(e.read().decode("utf-8", "replace")).get("error") or ""
+        except Exception:  # noqa: BLE001
+            pass
+        raise RuntimeError(msg or "la PC respondió %d" % e.code)
+    except Exception as e:  # noqa: BLE001
+        raise RuntimeError("no encuentro la PC en esta WiFi (¿está prendida con Petalwave abierto?)") from e
+    if raw:
+        return r
+    with r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def link_key(t):
+    """la misma canción en los dos lados: por su id de YouTube o por título + artista"""
+    a = norm(re.split(r"\s*(?:,|&| feat\.? | ft\.? | x )\s*", str(t.get("artist") or ""), flags=re.I)[0])
+    return norm(t.get("title")) + "|" + a
+
+
+def link_status():
+    if not LINK:
+        return {"linked": False}
+    d = LINK.data
+    return {"linked": link_on(), "name": d.get("name") or "", "url": d.get("url") or "", "last": d.get("last") or 0,
+            "online": _link_state["online"], "error": _link_state["error"], "tracks": len(d.get("lib") or []),
+            "dl": dict(_link_dl), "auto": d.get("auto", True), "summary": d.get("summary") or ""}
+
+
+def link_pair(code):
+    import base64
+    code = str(code or "").strip()
+    m = re.search(r"PWL1\.([A-Za-z0-9_-]+)", code)
+    if not m:
+        raise ValueError("Ese no es un código de vincular de Petalwave (empieza con PWL1.)")
+    s = m.group(1)
+    try:
+        o = json.loads(base64.urlsafe_b64decode(s + "=" * (-len(s) % 4)).decode("utf-8"))
+    except Exception:  # noqa: BLE001
+        raise ValueError("El código está incompleto: escanealo de nuevo")
+    key = str(o.get("k") or "")
+    urls = [u for u in (o.get("u") or []) if isinstance(u, str) and re.fullmatch(r"http://(192\.168|10|172\.(1[6-9]|2\d|3[01]))\.[\d.]+:\d{2,5}/?", u)]
+    if not re.fullmatch(r"[0-9a-f]{64}", key) or not urls:
+        raise ValueError("El código no es válido: generalo de nuevo en la PC")
+    err = None
+    for u in urls:
+        try:
+            h = link_req("/l/hello", url=u, key=key, timeout=5)
+            with _link_lock:
+                LINK.data.update(key=key, url=u.rstrip("/"), urls=urls, name=str(h.get("name") or "PC")[:40], pairs={}, base={}, solo=[], soloPc=[], lib=[], last=0, summary="")
+                LINK.save(True)
+            _link_state.update(online=True, at=time.time(), error="")
+            _link_lib.update(at=0, items=None)
+            threading.Thread(target=link_sync_safe, daemon=True).start()
+            return link_status()
+        except RuntimeError as e:
+            err = e
+    raise ValueError(str(err) + " · el celular y la PC tienen que estar en la misma WiFi")
+
+
+def link_unpair():
+    with _link_lock:
+        LINK.data.clear()
+        LINK.save(True)
+    _link_lib.update(at=0, items=None, byid={}, keys={})
+    _link_state.update(online=None, error="")
+    return link_status()
+
+
+def link_library(force=False):
+    """las canciones de la PC (se guardan para poder mostrarlas aunque la PC esté apagada)"""
+    if not link_on():
+        return []
+    if force or not _link_lib["items"] or time.time() - _link_lib["at"] > 90:
+        try:
+            items = link_req("/l/library", timeout=30).get("items") or []
+            items = [t for t in items if isinstance(t, dict) and LK_ID.fullmatch(str(t.get("id") or ""))]
+            LINK.data["lib"] = items
+            LINK.save()
+            _link_state.update(online=True, at=time.time(), error="")
+        except RuntimeError as e:
+            _link_state.update(online=False, at=time.time(), error=str(e))
+            items = LINK.data.get("lib") or []
+        _link_lib.update(at=time.time(), items=items, byid={t["id"]: t for t in items},
+                         keys={link_key(t): t["id"] for t in items})
+    return _link_lib["items"]
+
+
+def _phone_index():
+    """canciones del celular por id de YouTube y por título + artista"""
+    by_yt, by_key = {}, {}
+    for t in list(LIB.tracks.values()):
+        if t.get("ytId"):
+            by_yt.setdefault(t["ytId"], t["id"])
+        by_key.setdefault(link_key(t), t["id"])
+    return by_yt, by_key
+
+
+def link_library_view():
+    items = link_library()
+    by_yt, by_key = _phone_index()
+    out = []
+    for t in items:
+        mine = (t.get("ytId") and by_yt.get(t["ytId"])) or by_key.get(link_key(t))
+        out.append(dict(t, id="lk_" + t["id"], pcId=t["id"], here=mine or ""))
+    return out
+
+
+def _pc_id_for_phone_local(t):
+    if t.get("ytId"):
+        for x in _link_lib["items"] or []:
+            if x.get("ytId") == t["ytId"]:
+                return x["id"]
+    return _link_lib["keys"].get(link_key(t))
+
+
+def _to_key(i, side):
+    """id de una canción (del celular o de la PC) → clave que entienden los dos lados"""
+    if i.startswith("yt_"):
+        return "yt:" + i[3:]
+    if side == "pc":
+        return "pc:" + i
+    if i.startswith("lk_"):
+        return "pc:" + i[3:]
+    t = LIB.tracks.get(i)
+    if not t:
+        return None
+    pid = _pc_id_for_phone_local(t)
+    return ("pc:" + pid) if pid else ("ph:" + i)
+
+
+def _to_phone(k, by_yt, by_key):
+    if k.startswith("yt:"):
+        return "yt_" + k[3:]
+    if k.startswith("ph:"):
+        return k[3:] if k[3:] in LIB.tracks else None
+    pid = k[3:]
+    t = _link_lib["byid"].get(pid)
+    if t:
+        mine = (t.get("ytId") and by_yt.get(t["ytId"])) or by_key.get(link_key(t))
+        if mine:
+            return mine
+    return "lk_" + pid
+
+
+def _to_pc(k):
+    if k.startswith("yt:"):
+        return "yt_" + k[3:]
+    if k.startswith("pc:"):
+        return k[3:]
+    return None   # solo está en el celular: a la PC no se puede mandar
+
+
+def _merge(a, c, base):
+    """junta dos listas: lo que se agregó en cualquiera de los dos se agrega, lo que se sacó en uno se saca"""
+    sa, sc, sb = set(a), set(c), set(base)
+    gone = (sb - sa) | {k for k in (sb - sc) if not k.startswith("ph:")}
+    out, seen = [], set()
+    for k in a + c:
+        if k not in seen and k not in gone:
+            seen.add(k)
+            out.append(k)
+    return out
+
+
+def _uniq(xs):
+    seen, out = set(), []
+    for x in xs:
+        if x and x not in seen:
+            seen.add(x)
+            out.append(x)
+    return out
+
+
+def link_sync():
+    if not link_on():
+        raise RuntimeError("el celular no está vinculado a una PC")
+    with _link_lock:
+        link_library(force=True)
+        if not _link_state["online"]:
+            raise RuntimeError(_link_state["error"] or "no encuentro la PC")
+        pc_items = link_req("/l/playlists", timeout=20).get("items") or []
+        pcs = {p["id"]: p for p in pc_items if isinstance(p, dict) and p.get("id")}
+        phs = {p["id"]: p for p in PL.data["items"]}
+        d = LINK.data
+        pairs, base = d.setdefault("pairs", {}), d.setdefault("base", {})
+        solo, solo_pc = set(d.setdefault("solo", [])), set(d.setdefault("soloPc", []))
+        # 1) parejas que ya no existen: no se borra nada del otro lado, solo se dejan de juntar
+        for ph, pc in list(pairs.items()):
+            if ph not in phs or pc not in pcs:
+                if ph in phs:
+                    solo.add(ph)
+                if pc in pcs:
+                    solo_pc.add(pc)
+                pairs.pop(ph, None)
+                base.pop(ph, None)
+        if "liked" in phs or "liked" in pcs:
+            pairs["liked"] = "liked"
+        # 2) las nuevas: mismo nombre = la misma playlist; si no, se crea del otro lado
+        used_pc = set(pairs.values())
+        by_name = {}
+        for p in pc_items:
+            if p.get("id") not in used_pc:
+                by_name.setdefault(norm(p.get("name")), p["id"])
+        create_pc = []
+        for ph, p in phs.items():
+            if ph in pairs or ph in solo:
+                continue
+            m = by_name.pop(norm(p.get("name")), None)
+            if m:
+                pairs[ph] = m
+                used_pc.add(m)
+            else:
+                create_pc.append(ph)
+        if create_pc:
+            made = link_req("/l/playlists", {"ops": [{"create": {"name": phs[ph]["name"], "tracks": []}} for ph in create_pc]}, timeout=20).get("items") or []
+            for ph, r in zip(create_pc, made):
+                if isinstance(r, dict) and r.get("id"):
+                    pairs[ph] = r["id"]
+                    pcs[r["id"]] = r
+                    used_pc.add(r["id"])
+        for pc, p in pcs.items():
+            if pc in used_pc or pc in solo_pc or pc == "liked":
+                continue
+            np = playlist_op({"create": {"name": p.get("name") or "playlist", "tracks": []}})
+            phs[np["id"]] = np
+            pairs[np["id"]] = pc
+        # 3) juntar canciones
+        by_yt, by_key = _phone_index()
+        ops, added, removed = [], 0, 0
+        for ph, pc in pairs.items():
+            if ph == "liked" and "liked" not in phs:
+                phs["liked"] = playlist_op({"like": {"id": "yt_dQw4w9WgXcQ", "on": False}})
+            a = _uniq(_to_key(i, "ph") for i in phs[ph]["tracks"])
+            c = _uniq(_to_key(i, "pc") for i in (pcs.get(pc) or {}).get("tracks") or [])
+            res = _merge(a, c, base.get(ph) or [])
+            added += len(set(res) - set(a)) + len(set(res) - set(c) - {k for k in res if k.startswith("ph:")})
+            removed += len(set(a) - set(res)) + len(set(c) - set(res))
+            # en el celular se toca lo mínimo: se sacan las que se sacaron y se suman las nuevas (lo que no se
+            # reconoce, como un archivo que ya no está o una canción repetida, queda como estaba)
+            rs, as_ = set(res), set(a)
+            new_ph = [i for i in phs[ph]["tracks"] if _to_key(i, "ph") is None or _to_key(i, "ph") in rs]
+            # la canción de la PC que ya bajaste: pasa a sonar desde el archivo del celular
+            for n, i in enumerate(new_ph):
+                if i.startswith("lk_"):
+                    mine = _to_phone("pc:" + i[3:], by_yt, by_key)
+                    if mine != i and mine not in new_ph:
+                        new_ph[n] = mine
+            for k in res:
+                if k not in as_:
+                    i = _to_phone(k, by_yt, by_key)
+                    if i and i not in new_ph:
+                        new_ph.append(i)
+            if new_ph != phs[ph]["tracks"]:
+                playlist_op({"id": ph, "set": new_ph})
+            new_pc = _uniq(_to_pc(k) for k in res)
+            if new_pc != (pcs.get(pc) or {}).get("tracks"):
+                ops.append({"id": pc, "set": new_pc})
+            base[ph] = res
+        if ops:
+            link_req("/l/playlists", {"ops": ops}, timeout=30)
+        d["solo"], d["soloPc"] = sorted(solo), sorted(solo_pc)
+        d["last"] = int(time.time() * 1000)
+        d["summary"] = "%d playlists juntas · %d cambios" % (len(pairs), added + removed)
+        LINK.save(True)
+    broadcast("link", link_status())
+    return {"ok": True, "playlists": len(pairs), "added": added, "removed": removed}
+
+
+def link_sync_safe():
+    try:
+        link_sync()
+    except Exception as e:  # noqa: BLE001
+        _link_state["error"] = str(e)
+        broadcast("link", link_status())
+
+
+def link_loop():
+    """se juntan solas cada 10 minutos mientras estés en la misma WiFi que la PC"""
+    time.sleep(20)
+    while True:
+        try:
+            if link_on() and LINK.data.get("auto", True):
+                link_sync()
+        except Exception as e:  # noqa: BLE001
+            _link_state["error"] = str(e)
+        time.sleep(600)
+
+
+def link_download(ids):
+    """bajar canciones de la PC al celular (a Música/Petalwave PC)"""
+    ids = [i[3:] if str(i).startswith("lk_") else str(i) for i in ids or []]
+    ids = [i for i in ids if LK_ID.fullmatch(i)][:3000]
+    if _link_dl["busy"]:
+        raise RuntimeError("ya se están bajando canciones de la PC")
+    if not ids:
+        raise RuntimeError("no hay canciones para bajar")
+    link_library()
+    _link_dl.update(busy=True, done=0, total=len(ids), fail=0, cur="", stop=False)
+    threading.Thread(target=_link_dl_run, args=(ids,), daemon=True).start()
+    return dict(_link_dl)
+
+
+def _safe_name(s):
+    return re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", str(s or "")).strip()[:90] or "cancion"
+
+
+def _link_dl_run(ids):
+    dest = os.path.join(D["music"], "Petalwave PC")
+    os.makedirs(dest, exist_ok=True)
+    try:
+        for i in ids:
+            if _link_dl["stop"]:
+                break
+            t = _link_lib["byid"].get(i) or {}
+            name = _safe_name((t.get("artist") + " - " if t.get("artist") else "") + (t.get("title") or i))
+            ext = re.sub(r"[^a-z0-9]", "", str(t.get("ext") or "mp3"))[:5] or "mp3"
+            _link_dl["cur"] = name
+            broadcast("link", link_status())
+            out = unique(os.path.join(dest, name + "." + ext))
+            part = out + ".part"
+            try:
+                if shutil.disk_usage(dest).free < (t.get("size") or 0) + 200 * 1024 * 1024:
+                    raise RuntimeError("no hay espacio en el celular")
+                with link_req("/l/media/" + i, timeout=60, raw=True) as r, open(part, "wb") as f:
+                    shutil.copyfileobj(r, f, 256 * 1024)
+                os.replace(part, out)
+                LIB.add_file(out)
+            except Exception as e:  # noqa: BLE001
+                _link_dl["fail"] += 1
+                try:
+                    os.remove(part)
+                except OSError:
+                    pass
+                if "espacio" in str(e) or "WiFi" in str(e):
+                    _link_state["error"] = str(e)
+                    break
+            _link_dl["done"] += 1
+    finally:
+        _link_dl.update(busy=False, cur="")
+        broadcast("link", link_status())
+    # las playlists pasan a usar los archivos nuevos del celular
+    threading.Thread(target=link_sync_safe, daemon=True).start()
+
+
+# ======================= cuenta de Petalwave con Google (Drive) =======================
+# Igual que src/gdrive.js en Windows: tus playlists y ♥ se guardan en la carpeta oculta de la app en TU Google Drive.
+# El inicio de sesión se abre en el navegador del teléfono y vuelve a http://127.0.0.1:<puerto>/gauth (con PKCE).
+GOOGLE = None
+G_SCOPE = "openid email https://www.googleapis.com/auth/drive.appdata"
+G_FILE = "petalwave-sync.json"
+_g_pending = {}
+_g_access = {"token": "", "exp": 0}
+
+
+def _b64u(b):
+    import base64
+    return base64.urlsafe_b64encode(b).decode().rstrip("=")
+
+
+def g_client():
+    try:
+        with open(os.path.join(WWW, "ui", "google-client.json"), encoding="utf-8") as f:
+            c = json.load(f)
+        return c if c.get("client_id") else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def g_redirect():
+    return "http://127.0.0.1:%d/gauth" % httpd.server_address[1]
+
+
+def g_status():
+    d = GOOGLE.data if GOOGLE else {}
+    return {"configured": bool(g_client()), "signedIn": bool(d.get("refresh")), "email": d.get("email") or "", "since": d.get("since") or 0}
+
+
+def g_login_url():
+    import secrets
+    c = g_client()
+    if not c:
+        raise ValueError("Esta versión de Petalwave todavía no tiene activada la cuenta de Google")
+    state, verifier = _b64u(secrets.token_bytes(16)), _b64u(secrets.token_bytes(48))
+    challenge = _b64u(hashlib.sha256(verifier.encode()).digest())
+    now = time.time()
+    for k in [k for k, v in _g_pending.items() if now - v["at"] > 900]:
+        _g_pending.pop(k, None)
+    _g_pending[state] = {"verifier": verifier, "at": now}
+    q = urllib.parse.urlencode({"client_id": c["client_id"], "redirect_uri": g_redirect(), "response_type": "code", "scope": G_SCOPE, "state": state,
+                                "code_challenge": challenge, "code_challenge_method": "S256", "access_type": "offline", "prompt": "consent select_account"})
+    return "https://accounts.google.com/o/oauth2/v2/auth?" + q
+
+
+class GErr(Exception):
+    def __init__(self, msg, status=502, grant=False):
+        super().__init__(msg)
+        self.status, self.grant = status, grant
+
+
+def g_token(params):
+    c = g_client()
+    data = urllib.parse.urlencode(dict({"client_id": c["client_id"], "client_secret": c.get("client_secret") or ""}, **params)).encode()
+    req = urllib.request.Request("https://oauth2.googleapis.com/token", data=data, headers={"Content-Type": "application/x-www-form-urlencoded"})
+    try:
+        with urllib.request.urlopen(req, timeout=20, context=ssl_ctx()) as r:
+            return json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        try:
+            err = json.loads(e.read().decode()).get("error") or ""
+        except Exception:  # noqa: BLE001
+            err = ""
+        if err == "invalid_grant":
+            raise GErr("Google cerró la sesión de Petalwave: iniciá sesión de nuevo", 401, True)
+        raise GErr("Google no aceptó el inicio de sesión (%s)" % (err or e.code))
+    except OSError as e:
+        raise GErr("no hay conexión con Google: " + str(e)[:80])
+
+
+def g_callback(q):
+    if q.get("error"):
+        raise GErr("cancelaste el inicio de sesión" if q.get("error") == "access_denied" else "Google respondió: " + q.get("error"), 400)
+    p = _g_pending.pop(q.get("state") or "", None)
+    if not p:
+        raise GErr("el inicio de sesión venció: probá de nuevo desde Petalwave", 400)
+    j = g_token({"grant_type": "authorization_code", "code": q.get("code") or "", "code_verifier": p["verifier"], "redirect_uri": g_redirect()})
+    if not j.get("refresh_token"):
+        raise GErr("Google no dio permiso para seguir conectado: probá de nuevo", 400)
+    email = ""
+    try:
+        import base64
+        part = str(j.get("id_token") or "").split(".")[1]
+        email = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)).decode()).get("email") or ""
+    except Exception:  # noqa: BLE001
+        pass
+    GOOGLE.data.update(refresh=j["refresh_token"], email=email, since=int(time.time() * 1000))
+    GOOGLE.save(True)
+    _g_access.update(token=j.get("access_token") or "", exp=time.time() + int(j.get("expires_in") or 0) - 60)
+    return g_status()
+
+
+def g_logout():
+    t = GOOGLE.data.get("refresh")
+    GOOGLE.data.clear()
+    GOOGLE.save(True)
+    _g_access.update(token="", exp=0)
+    if t:
+        def rev():
+            try:
+                urllib.request.urlopen(urllib.request.Request("https://oauth2.googleapis.com/revoke?token=" + urllib.parse.quote(t), data=b""), timeout=10, context=ssl_ctx()).close()
+            except Exception:  # noqa: BLE001
+                pass
+        threading.Thread(target=rev, daemon=True).start()
+    return g_status()
+
+
+def g_bearer():
+    if _g_access["token"] and time.time() < _g_access["exp"]:
+        return _g_access["token"]
+    if not GOOGLE.data.get("refresh"):
+        raise GErr("no iniciaste sesión con Google", 401)
+    try:
+        j = g_token({"grant_type": "refresh_token", "refresh_token": GOOGLE.data["refresh"]})
+    except GErr as e:
+        if e.grant:
+            GOOGLE.data.clear()
+            GOOGLE.save(True)
+        raise
+    _g_access.update(token=j["access_token"], exp=time.time() + int(j.get("expires_in") or 0) - 60)
+    return _g_access["token"]
+
+
+def g_api(url, data=None, method=None, ctype=None):
+    h = {"Authorization": "Bearer " + g_bearer()}
+    if ctype:
+        h["Content-Type"] = ctype
+    req = urllib.request.Request(url, data=data, headers=h, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=30, context=ssl_ctx()) as r:
+            return r.read()
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            _g_access.update(token="", exp=0)
+        raise GErr("Google Drive respondió %d" % e.code, 401 if e.code == 401 else 502)
+    except OSError as e:
+        raise GErr("no hay conexión con Google Drive: " + str(e)[:80])
+
+
+def g_meta():
+    q = urllib.parse.urlencode({"spaces": "appDataFolder", "q": "name='%s' and trashed=false" % G_FILE, "fields": "files(id,version,modifiedTime)", "orderBy": "modifiedTime desc", "pageSize": "5"})
+    files = json.loads(g_api("https://www.googleapis.com/drive/v3/files?" + q).decode()).get("files") or []
+    return files[0] if files else None
+
+
+def g_read():
+    m = g_meta()
+    if not m:
+        return {"doc": None, "version": ""}
+    try:
+        doc = json.loads(g_api("https://www.googleapis.com/drive/v3/files/%s?alt=media" % m["id"]).decode("utf-8"))
+    except ValueError:
+        doc = None
+    return {"doc": doc, "version": str(m.get("version") or "")}
+
+
+def g_write(doc, version):
+    body = json.dumps(doc, ensure_ascii=False).encode("utf-8")
+    if len(body) > 8_000_000:
+        raise GErr("demasiados datos para guardar", 413)
+    m = g_meta()
+    if m and str(m.get("version")) != str(version or ""):
+        raise GErr("cambió en otro equipo", 409)
+    if not m:
+        bd = "pw" + os.urandom(8).hex()
+        meta = json.dumps({"name": G_FILE, "parents": ["appDataFolder"]})
+        multi = ("--%s\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n%s\r\n--%s\r\nContent-Type: application/json\r\n\r\n" % (bd, meta, bd)).encode() + body + ("\r\n--%s--" % bd).encode()
+        j = json.loads(g_api("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,version", multi, "POST", "multipart/related; boundary=" + bd).decode())
+    else:
+        j = json.loads(g_api("https://www.googleapis.com/upload/drive/v3/files/%s?uploadType=media&fields=id,version" % m["id"], body, "PATCH", "application/json").decode())
+    return {"version": str(j.get("version") or "")}
+
+
+def g_page(ok, msg):
+    color = "#8ab4f8" if ok else "#d23a43"
+    return ("<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>petalwave · Google</title>"
+            "<body style=\"margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0708;color:#ece6e6;font:15px monospace\">"
+            "<div style='text-align:center;max-width:520px;padding:30px;border:1.5px solid %s;border-radius:10px'><div style='font-size:42px'>%s</div>"
+            "<h2 style='color:%s'>%s</h2><p>%s</p><p style='color:#9a8a8b'>ya podés volver a Petalwave.</p></div></body>"
+            % (color, "❀" if ok else "✖", color, "Google conectado" if ok else "no se pudo conectar", msg)).encode("utf-8")
+
+
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -1690,6 +2552,34 @@ class H(BaseHTTPRequestHandler):
                     return
                 left -= len(chunk)
 
+    def link_proxy(self, kind, pid):
+        """una canción (o su carátula) de la PC, pedida por la WiFi"""
+        if not link_on():
+            return self.send_json(404, {"error": "no hay una PC vinculada"})
+        h = {"Range": self.headers["Range"]} if self.headers.get("Range") and kind == "lk" else {}
+        try:
+            r = link_req(("/l/media/" if kind == "lk" else "/l/cover/") + pid, timeout=20, raw=True, headers=h)
+        except RuntimeError as e:
+            if kind == "lkcover":
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            return self.send_json(502, {"error": str(e)})
+        with r:
+            self.send_response(r.status)
+            for k in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"):
+                if r.headers.get(k):
+                    self.send_header(k, r.headers[k])
+            self.send_header("Cache-Control", "max-age=3600" if kind == "lkcover" else "no-cache")
+            self.end_headers()
+            if self.command == "HEAD":
+                return
+            try:
+                shutil.copyfileobj(r, self.wfile, 256 * 1024)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                return
+
     def do_HEAD(self):
         self.do_GET()
 
@@ -1712,6 +2602,9 @@ class H(BaseHTTPRequestHandler):
         hosts = {"127.0.0.1:%d" % port, "localhost:%d" % port}
         if (self.headers.get("Host") or "").lower() not in hosts:
             return "host"
+        # la vuelta del inicio de sesión de Google llega desde accounts.google.com (la protegen el "state" y PKCE)
+        if self.command == "GET" and re.match(r"/gauth(\?|$)", self.path):
+            return None
         site = self.headers.get("Sec-Fetch-Site")
         if site and site not in ("same-origin", "none"):
             return "sitio"
@@ -1799,12 +2692,23 @@ class H(BaseHTTPRequestHandler):
             return self.send_json(200, {"ytdlp": True, "ffmpeg": True, "ffprobe": True, "out": D["music"], "platform": "android", "android": True,
                                         "cookiesTxt": os.path.exists(D["cookies"]), "cookieExpired": False, "version": APP_VERSION,
                                         "formats": {"audio": {"m4a": {}, "mp3": {}, "opus": {}}, "video": ["1080", "720", "480", "360"]}})
+        if p == "/api/disk":
+            try:
+                u = shutil.disk_usage(D["music"])
+                return self.send_json(200, {"free": u.free, "total": u.total})
+            except OSError as e:
+                return self.send_json(200, {"free": None, "error": str(e)})
         if p == "/api/sys":
             return self.send_json(200, sys_stats())
         if p == "/api/update" and M == "GET":
             return self.send_json(200, update_info())
         if p == "/api/update/apply":
             return self.send_json(400, {"error": "en Android la actualización se instala con la APK nueva"})
+        if p == "/api/ytdlp" and M == "GET":
+            return self.send_json(200, {"auto": True, "current": YTDLP["active"], "bundled": YTDLP["bundled"], "lastCheck": int(YTDLP["lastCheck"] * 1000),
+                                        "lastError": YTDLP["lastError"], "busy": YTDLP["busy"], "health": YTH.state()})
+        if p == "/api/ytdlp/check" and M == "POST":
+            return self.send_json(200, ytdlp_check(now=True))
         if p == "/api/quit":
             return self.send_json(200, {"ok": True})
         if p == "/api/stream":
@@ -1902,6 +2806,78 @@ class H(BaseHTTPRequestHandler):
             return self.send_json(200, {"folders": S.data.get("folders", [])})
         if p == "/api/library/duplicates":
             return self.send_json(200, {"groups": []})
+        # ---------- cuenta de Petalwave con Google ----------
+        if p == "/gauth":
+            ok, msg = True, ""
+            try:
+                st = g_callback(q)
+                em = re.sub(r"[<>&\"']", "", st.get("email") or "")
+                msg = "sesión iniciada" + (" como <b>" + em + "</b>" if em else "") + ". Tus playlists y ♥ se van a juntar en todos tus Petalwave."
+                broadcast("gsync", st)
+            except GErr as e:
+                ok, msg = False, re.sub(r"[<>&]", "", str(e))
+            b = g_page(ok, msg)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(b)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(b)
+            return
+        if p.startswith("/api/gsync"):
+            try:
+                if p == "/api/gsync":
+                    return self.send_json(200, g_status())
+                if p == "/api/gsync/login" and M == "POST":
+                    return self.send_json(200, {"url": g_login_url()})
+                if p == "/api/gsync/logout" and M == "POST":
+                    return self.send_json(200, g_logout())
+                if p == "/api/gsync/doc" and M == "GET":
+                    return self.send_json(200, g_read())
+                if p == "/api/gsync/state" and M == "GET":
+                    return self.send_json(200, GOOGLE.data.get("state") or {})
+                if p == "/api/gsync/state" and M == "POST":
+                    if not GOOGLE.data.get("refresh"):
+                        return self.send_json(400, {"error": "no se pudo guardar"})
+                    GOOGLE.data["state"] = self.body()
+                    GOOGLE.save()
+                    return self.send_json(200, {"ok": True})
+                if p == "/api/gsync/doc" and M == "POST":
+                    b = self.body()
+                    return self.send_json(200, g_write(b.get("doc"), b.get("version")))
+            except GErr as e:
+                return self.send_json(e.status, {"error": str(e)})
+            except ValueError as e:
+                return self.send_json(400, {"error": str(e)})
+            return self.send_json(404, {"error": "no existe"})
+        # ---------- vincular PC y celular ----------
+        m = re.fullmatch(r"/(lk|lkcover)/([0-9a-f]{16})", p)
+        if m:
+            return self.link_proxy(m.group(1), m.group(2))
+        if p.startswith("/api/link"):
+            try:
+                if p == "/api/link":
+                    return self.send_json(200, link_status())
+                if p == "/api/link/pair" and M == "POST":
+                    return self.send_json(200, link_pair(self.body().get("code")))
+                if p == "/api/link/unpair" and M == "POST":
+                    return self.send_json(200, link_unpair())
+                if p == "/api/link/library":
+                    items = link_library_view() if link_on() else []
+                    return self.send_json(200, {"items": items, "status": link_status()})
+                if p == "/api/link/sync" and M == "POST":
+                    return self.send_json(200, link_sync())
+                if p == "/api/link/download" and M == "POST":
+                    return self.send_json(200, link_download(self.body().get("ids")))
+                if p == "/api/link/stop" and M == "POST":
+                    _link_dl["stop"] = True
+                    return self.send_json(200, {"ok": True})
+                if p == "/api/link/config" and M == "POST":
+                    LINK.data["auto"] = self.body().get("auto") is not False
+                    LINK.save()
+                    return self.send_json(200, link_status())
+            except (ValueError, RuntimeError) as e:
+                return self.send_json(400, {"error": str(e)})
         m = re.fullmatch(r"/media/([0-9a-f]{16})", p)
         if m:
             t = LIB.tracks.get(m.group(1))
@@ -1940,7 +2916,7 @@ class H(BaseHTTPRequestHandler):
                 if not t:
                     return self.send_json(404, {"error": "no existe"})
                 txt = self.body(raw=True).decode("utf-8", "replace")
-                open(os.path.splitext(t["path"])[0] + ".lrc", "w", encoding="utf-8").write(txt)
+                write_text(os.path.splitext(t["path"])[0] + ".lrc", txt)
                 return self.send_json(200, {"source": "archivo", "synced": True, "text": txt})
             return self.send_json(200, lyrics(m.group(1), q))
         if p == "/api/playlists" and M == "GET":
@@ -1980,6 +2956,20 @@ class H(BaseHTTPRequestHandler):
                 return self.send_json(412, {"error": str(e), "needToken": True})
             except Exception as e:  # noqa: BLE001
                 return self.send_json(502, {"error": str(e)})
+        # canciones reconocidas con «¿qué suena?» (las usa la playlist del mismo nombre)
+        if p == "/api/recog" and M == "GET":
+            return self.send_json(200, {"items": RECOG.data["items"]})
+        if p == "/api/recog" and M == "POST":
+            have = {"%s|%s" % (r.get("at"), r.get("title")): r for r in RECOG.data["items"]}
+            for r in (self.body().get("items") or [])[:500]:
+                c = clean_recog(r)
+                if c:
+                    k = "%s|%s" % (c["at"], c["title"])
+                    old = have.get(k) or {}
+                    have[k] = dict(old, **{kk: vv for kk, vv in c.items() if vv not in (None, "")})
+            RECOG.data["items"] = sorted(have.values(), key=lambda r: -r["at"])[:1000]
+            RECOG.save()
+            return self.send_json(200, {"items": RECOG.data["items"]})
         if p == "/api/taste" and M == "GET":
             return self.send_json(200, {"events": TASTE.data["events"]})
         if p == "/api/taste" and M == "POST":
@@ -2083,6 +3073,20 @@ class H(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/cast/([a-z0-9]{6,24})", p)
         if m:
             return self.cast_serve(m.group(1))
+        m = re.fullmatch(r"/api/tiktok/sound/(\d{8,25})", p)
+        if m:
+            try:
+                data, mid = tiktok_sound(m.group(1))
+            except Exception as e:  # noqa: BLE001
+                return self.send_json(502, {"error": str(e)[:200]})
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/mpeg")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Music-Id", urllib.parse.quote(mid))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if p == "/api/tiktok/music" and M == "POST":
             return self.send_json(200, {"items": tiktok_music(self.body().get("ids"))})
         if p == "/api/cast/reg" and M == "POST":
@@ -2163,7 +3167,7 @@ class H(BaseHTTPRequestHandler):
                     try:
                         data = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Petalwave"}), timeout=10).read()
                         os.makedirs(os.path.dirname(f), exist_ok=True)
-                        open(f, "wb").write(data)
+                        write_bytes(f, data)
                         break
                     except Exception:  # noqa: BLE001
                         continue
@@ -2175,7 +3179,7 @@ class H(BaseHTTPRequestHandler):
             n = len([ln for ln in txt.splitlines() if "youtube.com" in ln])
             if not n:
                 return self.send_json(400, {"error": "ese archivo no tiene cookies de youtube.com"})
-            open(D["cookies"], "w", encoding="utf-8").write(txt)
+            write_text(D["cookies"], txt)
             _ytm_cache.clear()
             broadcast("cookies", {"has": True, "expired": False})
             return self.send_json(200, {"ok": True, "count": n})
@@ -2212,7 +3216,7 @@ class H(BaseHTTPRequestHandler):
             for x in wp:
                 if os.path.exists(x):
                     os.remove(x)
-            open(os.path.join(D["data"], "wallpaper." + ext), "wb").write(data)
+            write_bytes(os.path.join(D["data"], "wallpaper." + ext), data)
             return self.send_json(200, {"ok": True})
         if p == "/api/wallpaper" and M == "DELETE":
             for x in wp:
@@ -2325,7 +3329,7 @@ httpd = None
 
 def start(data_dir, music_dir, video_dir, version="0.0.0", port=37373, scan_dirs=None, token=""):
     """la llama MainActivity (Kotlin) al abrir la app; devuelve cuando el servidor ya escucha"""
-    global S, LIB, ST, PL, DL, httpd, APP_VERSION, TOKEN, TASTE, AUDD, CAST, TIKTOK
+    global S, LIB, ST, PL, DL, httpd, APP_VERSION, TOKEN, TASTE, AUDD, CAST, TIKTOK, LINK, GOOGLE, RECOG
     if httpd:
         return port
     APP_VERSION = version
@@ -2333,6 +3337,13 @@ def start(data_dir, music_dir, video_dir, version="0.0.0", port=37373, scan_dirs
     D.update(data=data_dir, music=music_dir, video=video_dir, cookies=os.path.join(data_dir, "cookies.txt"))
     for d in (data_dir, music_dir, video_dir):
         os.makedirs(d, exist_ok=True)
+    try:
+        z = os.path.join(_ytdlp_dir(), "yt-dlp.zip")
+        if os.path.exists(z + ".listo"):
+            os.replace(z + ".listo", z)
+        ytdlp_use_update()
+    except Exception as e:  # noqa: BLE001
+        print("yt-dlp bajado no disponible:", e, flush=True)
     S = JsonStore(os.path.join(data_dir, "settings.json"), lambda: {})
     S.data.setdefault("ui", {})
     S.data.setdefault("concurrency", 2)
@@ -2348,9 +3359,16 @@ def start(data_dir, music_dir, video_dir, version="0.0.0", port=37373, scan_dirs
     LIB, ST, DL = Library(), Stats(), Downloads()
     PL = JsonStore(os.path.join(data_dir, "playlists.json"), lambda: {"items": []})
     TASTE = JsonStore(os.path.join(data_dir, "taste.json"), lambda: {"events": []})
+    try:
+        ST.backfill(TASTE.data.get("events"))   # estadísticas: las escuchas online de antes, una sola vez
+    except Exception as e:  # noqa: BLE001
+        print("estadísticas:", e, flush=True)
     AUDD = JsonStore(os.path.join(data_dir, "audd.json"), lambda: {"token": ""})
     CAST = JsonStore(os.path.join(data_dir, "cast.json"), lambda: {"urls": {}})
     TIKTOK = JsonStore(os.path.join(data_dir, "tiktok.json"), dict)
+    LINK = JsonStore(os.path.join(data_dir, "link.json"), dict)
+    GOOGLE = JsonStore(os.path.join(data_dir, "google.json"), dict)
+    RECOG = JsonStore(os.path.join(data_dir, "recognized.json"), lambda: {"items": []})
     for f in os.listdir(cast_dir()):   # restos de descargas cortadas
         if f.endswith(".part"):
             try:
@@ -2361,6 +3379,8 @@ def start(data_dir, music_dir, video_dir, version="0.0.0", port=37373, scan_dirs
     httpd.daemon_threads = True
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     threading.Timer(3.0, LIB.scan).start()   # la interfaz primero; las canciones nuevas se buscan enseguida
+    threading.Thread(target=ytdlp_loop, daemon=True).start()
+    threading.Thread(target=link_loop, daemon=True).start()
     return port
 
 

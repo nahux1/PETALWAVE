@@ -70,6 +70,24 @@ class TikTok {
     if (!out.error) { this.cache.data[v.key] = out; this.cache.save(); }
     return { id: String(x), ...out };
   }
+  // el audio del sonido de un video (para reconocer los "sonidos originales" con la huella, como "¿qué suena?").
+  // Se lee la página del video, se toma su "playUrl" (solo de los servidores de TikTok) y se devuelven los primeros
+  // ~3 MB: alcanza para la huella. Nada se guarda.
+  async sound(id) {
+    if (!/^\d{8,25}$/.test(String(id))) throw new Error('video no válido');
+    const r = await fetch(`https://www.tiktok.com/@_/video/${id}`, { headers: { 'User-Agent': UA, 'Accept-Language': 'es-AR,es;q=0.9,en;q=0.8' }, signal: AbortSignal.timeout(25000) });
+    const h = (await r.text()).slice(0, 3e6);
+    const i = h.indexOf('"music":{');
+    const mu = i >= 0 ? jsonAt(h, i + 8) : null;
+    if (!mu || !mu.playUrl) throw new Error(/"statusCode":(10204|10216|10222|10101)/.test(h) ? 'el video ya no existe' : 'el video no trae su sonido');
+    const u = new URL(mu.playUrl);
+    if (u.protocol !== 'https:' || !/(^|\.)(tiktokcdn\.com|tiktokcdn-us\.com|tiktokcdn-eu\.com|tiktokv\.com|tiktok\.com|muscdn\.com|ibytedtos\.com|byteoversea\.com)$/.test(u.hostname)) throw new Error('sonido en un servidor desconocido');
+    const a = await fetch(u, { headers: { 'User-Agent': UA, Referer: 'https://www.tiktok.com/' }, signal: AbortSignal.timeout(30000) });
+    if (!a.ok) throw new Error('TikTok no entregó el sonido (' + a.status + ')');
+    const chunks = []; let n = 0;
+    for await (const c of a.body) { chunks.push(c); n += c.length; if (n > 3e6) break; }
+    return { buf: Buffer.concat(chunks).subarray(0, 3e6), musicId: String(mu.id || ''), title: String(mu.title || ''), author: String(mu.authorName || '') };
+  }
   music(ids) {
     return Promise.all([].concat(ids || []).slice(0, 12).map((x) => this.q.run(() => this.one(x))));
   }

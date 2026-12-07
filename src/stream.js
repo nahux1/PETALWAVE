@@ -131,8 +131,11 @@ class Streamer {
       }
       if (!url) {
         const err = (r.err.split('\n').find((l) => l.startsWith('ERROR')) || 'no se pudo obtener el audio').replace(/^ERROR:\s*(\[[^\]]+\]\s*)?/, '');
+        // un video borrado o privado no es culpa de YouTube/yt-dlp: no cuenta para el aviso
+        if (this.health && !/unavailable|private|removed|copyright|not available in your country/i.test(err)) this.health.fail(id, err);
         throw new Error(err.slice(0, 300));
       }
+      if (this.health) this.health.ok(id);
       return this.remember(id, url);
     })().finally(() => this.pending.delete(id));
     this.pending.set(id, job);

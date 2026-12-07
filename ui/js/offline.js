@@ -8,7 +8,7 @@ import { P, api, bus, toast, modal, esc, fmtSize, $, local } from './core.js';
 import { castSaved } from './cast.js';
 import { D, T } from './data.js';
 import * as player from './player.js';
-import { netType } from './smartdl.js';
+import { netType, roomMB, warnSpace } from './smartdl.js';
 
 const st = { online: navigator.onLine !== false, cached: new Set(), bytes: 0, maxMB: 0, saving: 0, ready: false };
 let localYt = null, localN = -1;
@@ -184,7 +184,7 @@ export function setOfflineMode(on) {
 }
 
 // guardar sola la canción online que estás escuchando (a los 30 s, así no se guarda lo que salteás)
-let autoT = 0;
+let autoT = 0, keepT = 0;
 function autoSave(t) {
   clearTimeout(autoT);
   if (!t || !t.remote || !t.ytId || st.cached.has(t.ytId) || localIds().has(t.ytId)) return;
@@ -192,8 +192,46 @@ function autoSave(t) {
     const c = player.current();
     if (!c || c.id !== t.id || P.get('offlineAuto') === false || isOffline()) return;
     if (netType() === 'datos' && P.get('offlineWifi') !== false) return;   // Android con datos móviles: solo con WiFi
-    api.post('/api/offline/save', { ids: [t.ytId] }).then(() => setTimeout(refreshOffline, 20000)).catch(() => {});
+    roomMB().then((mb) => { if (mb != null && mb < 15) return warnSpace(); return api.post('/api/offline/save', { ids: [t.ytId] }); }).then(() => setTimeout(refreshOffline, 20000)).catch(() => {});
   }, 30000);
+}
+
+// ---------- playlists que se mantienen guardadas ----------
+// "✈ mantener sin internet" en una playlist: cada tanto (con WiFi en el celular) se guardan solas las canciones
+// online nuevas que tenga. La biblioteca dice qué canciones tiene cada playlist (setKeepResolver).
+let keepResolve = () => [];
+export function setKeepResolver(fn) { keepResolve = fn; }
+const keepList = () => (Array.isArray(P.get('offlineKeep')) ? P.get('offlineKeep') : []);
+export const isKept = (key) => keepList().some((k) => k.key === key);
+export function toggleKeep(key, name) {
+  const l = keepList();
+  if (isKept(key)) { P.set('offlineKeep', l.filter((k) => k.key !== key)); toast('ya no se mantiene guardada', { sub: 'lo que ya se guardó queda hasta que lo borres', ms: 2200 }); return false; }
+  P.set('offlineKeep', [...l, { key, name: String(name || '').slice(0, 80) }].slice(-30));
+  toast('✈ se va a mantener guardada sin internet', { sub: netType() === 'datos' && P.get('offlineWifi') !== false ? 'se guarda cuando tengas WiFi' : 'las canciones nuevas que le sumes también se guardan solas', ms: 3000 });
+  keepSync(true);
+  return true;
+}
+let keepBusy = false;
+export async function keepSync(now) {
+  if (keepBusy || isOffline() || !keepList().length) return;
+  if (netType() === 'datos' && P.get('offlineWifi') !== false) return;   // con datos móviles: solo con WiFi
+  keepBusy = true;
+  try {
+    await refreshOffline();
+    const want = [];
+    for (const k of keepList()) for (const t of keepResolve(k.key) || []) if (t && t.remote && t.ytId && t.available !== false && !st.cached.has(t.ytId) && !localIds().has(t.ytId)) want.push(t.ytId);
+    let ids = [...new Set(want)].slice(0, 300);
+    if (!ids.length) return;
+    const mb = await roomMB();   // nunca pasar el espacio libre mínimo
+    if (mb != null) { ids = ids.slice(0, Math.max(0, Math.floor(mb / 5))); if (!ids.length) { warnSpace(); return; } }
+    // que no se coma el espacio de lo guardado: si no entra, se avisa una vez
+    if (st.maxMB && st.bytes / 1048576 + ids.length * 4.5 > st.maxMB) {
+      if (now || !P.get('offlineKeepWarned')) { P.set('offlineKeepWarned', 1); toast('no entra todo lo que querés mantener sin internet', { sub: 'ajustes → sin internet: subí el espacio para lo guardado', kind: 'warn', ms: 5000 }); }
+    }
+    await api.post('/api/offline/save', { ids });
+    if (now) toast(`guardando ${ids.length} para escuchar sin internet ✈`, { sub: 'en segundo plano', ms: 2200 });
+    watchSaving();
+  } catch {} finally { keepBusy = false; }
 }
 
 export function initOffline() {
@@ -205,6 +243,10 @@ export function initOffline() {
   addEventListener('online', () => checkNet(true));
   addEventListener('offline', () => checkNet(true));
   bus.on('np', (t) => autoSave(t));
+  setTimeout(() => keepSync(), 40000);
+  setInterval(() => keepSync(), 30 * 60e3);
+  addEventListener('online', () => setTimeout(() => keepSync(), 15000));
+  bus.on('pl:loaded', () => { clearTimeout(keepT); keepT = setTimeout(() => keepSync(), 20000); });
   let lyrNp = 0;
   bus.on('np', (t) => { clearTimeout(lyrNp); if (P.get('offlineLyrics') !== false) lyrNp = setTimeout(() => { const c = player.current(); if (c && t && c.id === t.id) fetchLyrics(t); }, 20000); });
   // una canción online que no carga: puede ser que se cortó internet
