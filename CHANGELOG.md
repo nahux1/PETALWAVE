@@ -1,5 +1,12 @@
 # petalwave — registro de cambios
 
+## 2.26.5 — sonidos y Guardadas
+- **Sonido de entrada** (`index.html` `<script id="inSnd">` dentro de `#intro`): Web Audio, bajo + 4 notas + brillo con eco; opción `introSound`. Windows (`Launcher.cs`) y Android (`MainActivity.kt`) sacan el script de la página de la animación si `settings.json` tiene `"introSound": false`.
+- **Sonido ambiental** (`ui/js/ambient.js`): acordes largos, aire filtrado y notas sueltas con eco; arranca 6 s después de que para la música, se apaga con fundido al reproducir y suspende el AudioContext. Opciones `ambient`, `ambientVol` (bajo/medio/alto).
+- **Sonidos de la interfaz** (`ui/js/uisound.js`): tic por pestaña (nota según la pestaña) y swish en las flechas de las filas; opción `uiSounds`.
+- **Guardadas** (`library.js` vista `saved`, `offline.js` `savedTracks`/`fillSaved`): `/api/offline` devuelve `at` (fecha de cada archivo guardado, en Node y en Python); los títulos que faltan se piden a `/api/ytm/songs`.
+- Android 1.21.4.
+
 ## 2.26.4 — Descubrí que aprende, aleatorio inteligente, cola adaptable y ADN musical
 - **Descubrí** (`taste.js` `recsOnline`): anota lo mostrado (`pw-disc-shown`: video, fuentes, fecha) y mide el resultado con las señales posteriores (♥/escuchada = acierto, salteada/"no me interesa" = error); cada fuente pesa `0,5 + (aciertos+1)/(total+2)`; los aciertos entran como semillas. Semillas de artistas distintos (4), solo canciones nunca escuchadas ni en tus playlists, 30 % de artistas nuevos con afinidad de estilo, −0,35 a en vivo/karaoke/cover/8D salvo afinidad. `discStats()` → porcentaje de acierto en Descubrí.
 - **Aleatorio inteligente** (`smartOrder`): puntaje base = 0,7·afinidad − 1,3·recencia (exp, 8 h) + azar; armado codicioso que castiga el mismo artista (−0,9 / −0,4), el mismo estilo (−0,25) y suma una desconocida cada 6. Opción `adaptQueue`.

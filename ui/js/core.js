@@ -96,7 +96,7 @@ export const SHORTCUT_LABELS = {
   lyrics: 'ver letra', queue: 'ver cola', radio: 'radio de la canción', peek: 'ver el fondo', like: 'me gusta', recognize: '¿qué suena?', ws0: 'inicio', ws1: 'música', ws2: 'descargas', ws3: 'sync', ws4: 'estadísticas', ws5: 'ajustes',
 };
 const DEFAULT_PREFS = {
-  theme: 'blood', dyn: true, viz: 'spectrum', fps: 60, particles: 160, crossfade: 2, dj: false, djFade: 8, djTempo: true, djKey: true, genCovers: true, podAuto: true, offlineLyrics: true, resume: true, autoRecs: true, autoLevel: true, smartGaps: true, intro: true, adaptQueue: true, smartDl: true, smartDlMax: 50, minFreeMB: 1024, smartDlWifi: true, karaoke: true, batterySaver: true, autoTheme: false, dayTheme: 'petal', nightTheme: 'blood', dayFrom: 7, nightFrom: 20,
+  theme: 'blood', dyn: true, viz: 'spectrum', fps: 60, particles: 160, crossfade: 2, dj: false, djFade: 8, djTempo: true, djKey: true, genCovers: true, podAuto: true, offlineLyrics: true, resume: true, autoRecs: true, autoLevel: true, smartGaps: true, intro: true, introSound: true, ambient: true, ambientVol: 'medio', uiSounds: true, adaptQueue: true, smartDl: true, smartDlMax: 50, minFreeMB: 1024, smartDlWifi: true, karaoke: true, batterySaver: true, autoTheme: false, dayTheme: 'petal', nightTheme: 'blood', dayFrom: 7, nightFrom: 20,
   notify: true, notifyToast: true, blur: true, anim: true, compact: false, sideTab: 'queue', ws: 'home',
   libView: 'songs', libSort: { key: 'added', dir: -1 },
   shortcuts: { ...DEFAULT_SHORTCUTS },

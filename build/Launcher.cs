@@ -544,6 +544,8 @@ static class AppWindow
             if (File.Exists(set) && System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(set), @"""intro""\s*:\s*false")) return null;   // la apagaste
             string html = File.ReadAllText(Path.Combine(Launcher.AppDir, "index.html"), Encoding.UTF8);
             string css = File.ReadAllText(Path.Combine(Launcher.AppDir, "ui", "app.css"), Encoding.UTF8);
+            if (File.Exists(set) && System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(set), @"""introSound""\s*:\s*false"))   // sonido de entrada apagado
+                html = System.Text.RegularExpressions.Regex.Replace(html, "<script id=\"inSnd\">[\\s\\S]*?</script>", "");
             int a = html.IndexOf("<!--intro-->"), b = html.IndexOf("<!--/intro-->"), c = css.IndexOf("/*intro*/"), d = css.IndexOf("/*/intro*/");
             if (a < 0 || b < a || c < 0 || d < c) return null;
             return "<!doctype html><html><head><meta charset=\"utf-8\"><style>html,body{margin:0;height:100%;background:#0d0709;overflow:hidden}" + css.Substring(c, d - c) +

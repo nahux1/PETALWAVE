@@ -1,7 +1,7 @@
 // biblioteca: vistas (canciones, artistas, álbumes, géneros, años, recientes, duplicados, playlists, automáticas),
 // búsqueda instantánea, lista virtualizada, selección múltiple, menú contextual, arrastrar a playlists y edición de etiquetas
 import { $, $$, bus, P, api, esc, fmtTime, fmtSize, norm, icon, coverUrl, toast, modal, prompt2, confirm2, ctxMenu, debounce, ago, emptyState } from './core.js';
-import { saveOffline, removeOffline, savedOffline, isKept, toggleKeep, setKeepResolver } from './offline.js';
+import { saveOffline, removeOffline, savedOffline, isKept, toggleKeep, setKeepResolver, savedTracks, savedCount, fillSaved, refreshOffline, offlineState } from './offline.js';
 import { chooseFormat } from './dlpick.js';
 import { D, T, loadLibrary, loadPlaylists, loadAuto, plOp, trackLabel, ytm, loadYtmList, loadYtmPlaylists } from './data.js';
 import { playList, playNext, addQueue, radio, S as PS, current } from './player.js';
@@ -79,6 +79,7 @@ export function go(v) {
   try { if (v.key || ['recs', 'disc', 'hist'].includes(v.type)) recordNav(v, viewName(v)); } catch {}
   if (v.type === 'recs') { REC.local = recsLocal(60); for (const r of REC.local) WHY.set(r.id, r.why); }
   if (v.type === 'mix') loadMix(v.key);
+  if (v.type === 'saved') refreshOffline().then(() => fillSaved());
   $$('#lnav [data-mix]').forEach((b) => b.classList.toggle('on', v.type === 'mix' && b.dataset.mix === v.key));
   if (v.type === 'disc' && !REC.disc) { const c = cachedDiscover(); if (c) { REC.disc = c; for (const it of c.items) WHY.set('yt_' + it.videoId, it.why); } else loadDisc(false); }
   sel.clear(); anchor = -1;
@@ -104,6 +105,7 @@ function renderNav() {
   $('#cSongs').textContent = D.tracks.length || '';
   $('#cArtists').textContent = artists.size || '';
   $('#cAlbums').textContent = albums.size || '';
+  { const c = $('#cSaved'); if (c) c.textContent = savedCount() || ''; }
   { const mt = $('#navMixTime'); if (mt) mt.lastChild.textContent = 'mix ' + SLOTS[slotNow()].name; }
   $('#navAuto').innerHTML = D.auto.filter((a) => a.id !== 'auto:foryou').slice(0, 9).map((a) => `<button data-auto="${esc(a.id)}" title="${esc(a.desc)}">${esc(a.name)}<span class="c">${a.tracks.length}</span></button>`).join('') || '<div class="m" style="padding:2px 8px">escuchá algo y aparecen tus mixes</div>';
   // listas de tu cuenta de YouTube Music: suenan online sin descargar (lo que ya tenés, desde el archivo)
@@ -171,6 +173,7 @@ function viewTracksRaw() {
     case 'rule': return filtered(ruleTracks(ruleById(view.key)));
     case 'songs': return sorted(filtered(all), P.get('libSort'));
     case 'recent': return filtered(all).sort((a, b) => b.added - a.added).slice(0, 200);
+    case 'saved': return filtered(savedTracks());
     case 'artist': return sorted(filtered(all.filter((t) => t._a === view.key)), { key: 'album', dir: 1 });
     case 'album': return filtered(all.filter((t) => t.album === view.key.album && (t.albumArtist || t.artist) === view.key.artist)).sort((a, b) => (a.discNo || 0) - (b.discNo || 0) || (a.trackNo || 0) - (b.trackNo || 0) || a.title.localeCompare(b.title));
     case 'genre': return sorted(filtered(all.filter((t) => (t.genre || '—') === view.key)), P.get('libSort'));
@@ -262,6 +265,11 @@ function headerHtml(list) {
       const note = list.length < 6 ? '<div class="sub rec-cold">' + (REC.mixLoading ? 'buscando más canciones en YouTube Music…' : 'pocas canciones de este estilo por ahora: escuchá más y tocá ♥, o probá "descubrí"') + '</div>' : '';
       return `<div class="ttlbar"><div><div class="sub">mix · según tus gustos</div><h2>${esc(m.name)}</h2><div class="sub">${esc(m.desc)}${REC.mixLoading ? ' · buscando más…' : ''}</div><div class="sub">${sub}</div>${note}${acts(`<button class="cb" data-h="recsnew">${icon('sync')} otra mezcla</button>`)}</div></div>`;
     }
+    case 'saved': {
+      const o = offlineState(), online = list.filter((t) => t.remote && t.available !== false && !t.unknown).length;
+      const extra = online ? `<button class="cb" data-h="ytmdl" title="pasarlas a tu carpeta de música como archivos">${icon('dl')} descargar a mi música</button>` : '';
+      return `<div class="ttlbar"><div><h2>guardadas</h2><div class="sub">suenan sin internet · no están en tu carpeta de música · ${fmtSize(o.bytes || 0)}${o.maxMB ? ' de ' + fmtSize(o.maxMB * 1048576) : ''}</div><div class="sub">${sub}</div>${acts(extra)}</div></div>`;
+    }
     case 'recent': return `<div class="ttlbar"><div><h2>recientes</h2><div class="sub">lo último que entró a la biblioteca · ${sub}</div>${acts()}</div></div>`;
     default: return `<div class="ttlbar" style="padding-bottom:6px"><div><div class="sub">${sub}${D.scan && D.scan.scanning ? ' · escaneando…' : ''}</div>${acts(window.PetalwaveNative || view.type !== 'songs' ? '' : '<button class="cb" data-h="tidy" title="portadas que faltan, nombres desprolijos y canciones repetidas">✨ ordenar mi música</button>')}</div></div>`;
   }
@@ -340,6 +348,7 @@ function bindHeader(head, list) {
 function renderTable(body) {
   if (!ids.length) {
     if (view.type === 'rule') { body.innerHTML = '<div class="empty">Ninguna canción coincide con las reglas y los filtros actuales.</div>'; return; }
+    if (view.type === 'saved' && !$('#q').value.trim()) { body.innerHTML = emptyState('Todavía no hay canciones guardadas', 'Lo que escuchás online se guarda solo para que suene sin internet. También podés tocar ✈ guardar sin internet en una playlist.', [{ label: 'buscar música', attr: 'data-goto="gsearch"' }]); return; }
     if (view.type === 'ytm') { const l = ytm.lists.get(view.key); body.innerHTML = `<div class="empty">${!l || ytm.loading.has(view.key) ? 'trayendo tu lista de YouTube Music…' : l.error ? esc(l.error) : 'esta lista está vacía'}</div>`; return; }
     // playlist vacía (con o sin búsqueda): se dice eso, no "nada coincide"
     const plEmpty = view.type === 'pl' && !((D.playlists.find((x) => x.id === view.key) || {}).tracks || []).length;
@@ -786,6 +795,8 @@ export function initLibrary() {
     renderNav(); render();
   });
   bus.on('pl:loaded', () => { renderNav(); render(); });
+// sección Guardadas: el contador y la lista siguen lo que se guarda o se borra
+bus.on('offline:list', debounce(() => { renderNav(); if (view.type === 'saved') render(); }, 250));
   bus.on('link:lib', () => { renderNav(); if (view.type === 'pc') render(); });
   bus.on('link:status', () => { if (view.type === 'pc') render(); });
   bus.on('auto:loaded', renderNav);

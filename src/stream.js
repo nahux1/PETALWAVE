@@ -48,9 +48,9 @@ class Streamer {
   }
   setMax(mb) { const n = +mb; if (n >= 100 && n <= 100000) { this.maxBytes = n * 1024 * 1024; this.prune(); } }
   offlineList() {
-    const ids = []; let bytes = 0;
-    try { for (const n of fs.readdirSync(this.fileDir)) { const m = /^([\w-]{11})\.(m4a|webm|mp4)$/.exec(n); if (!m) continue; ids.push(m[1]); try { bytes += fs.statSync(path.join(this.fileDir, n)).size; } catch {} } } catch {}
-    return { ids, bytes, maxMB: Math.round(this.maxBytes / 1048576), saving: this.saveQ.length + (this.saving ? 1 : 0), online: this.netOk };
+    const ids = [], at = {}; let bytes = 0;   // at: cuándo se guardó cada una (para la sección Guardadas)
+    try { for (const n of fs.readdirSync(this.fileDir)) { const m = /^([\w-]{11})\.(m4a|webm|mp4)$/.exec(n); if (!m) continue; ids.push(m[1]); try { const s = fs.statSync(path.join(this.fileDir, n)); bytes += s.size; at[m[1]] = Math.round(s.mtimeMs); } catch {} } } catch {}
+    return { ids, at, bytes, maxMB: Math.round(this.maxBytes / 1048576), saving: this.saveQ.length + (this.saving ? 1 : 0), online: this.netOk };
   }
   // guardar para escuchar sin internet: de a una, en segundo plano
   offlineSave(ids) {

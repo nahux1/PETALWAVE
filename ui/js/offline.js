@@ -6,7 +6,7 @@
 // - letras: la de cada canción que escuchás (y de lo que guardás) queda guardada; sin internet se muestran esas
 import { P, api, bus, toast, modal, esc, fmtSize, $, local } from './core.js';
 import { castSaved } from './cast.js';
-import { D, T } from './data.js';
+import { D, T, remoteTrack } from './data.js';
 import * as player from './player.js';
 import { netType, roomMB, warnSpace } from './smartdl.js';
 
@@ -34,8 +34,35 @@ export function offlineIds() {
   return [...lib, ...saved];
 }
 
+// ---------- sección "Guardadas" de la biblioteca ----------
+// las canciones online guardadas para escuchar sin internet (las que ya están en tu carpeta de música no se repiten),
+// de la más nueva a la más vieja
+export function savedTracks() {
+  const at = st.at || {}, have = localIds();
+  return [...st.cached].filter((v) => !have.has(v)).sort((a, b) => (at[b] || 0) - (at[a] || 0)).map((v) => T('yt_' + v)).filter(Boolean);
+}
+export const savedCount = () => { const have = localIds(); let n = 0; for (const v of st.cached) if (!have.has(v)) n++; return n; };
+// las que este equipo no conoce (se guardaron antes de que existiera la sección o llegaron del otro lado): se piden
+// título, artista y carátula a YouTube Music; sin internet quedan como "canción guardada" y se reintenta después
+let filling = false;
+export async function fillSaved() {
+  if (filling) return;
+  const need = [...st.cached].filter((v) => { const t = T('yt_' + v); return !t || t.unknown; });
+  if (!need.length) return;
+  filling = true;
+  try {
+    for (let i = 0; i < need.length && !isOffline(); i += 50) {
+      const part = need.slice(i, i + 50);
+      try { const r = await api.get('/api/ytm/songs?ids=' + part.join(',')); for (const it of (r.tracks || r.items || [])) if (it.videoId) remoteTrack(it); } catch {}
+      bus.emit('offline:list', st);
+    }
+    for (const v of need) if (!T('yt_' + v)) { const t = remoteTrack({ videoId: v, title: 'canción guardada', artists: [] }); t.unknown = true; }
+    bus.emit('offline:list', st);
+  } finally { filling = false; }
+}
+
 export async function refreshOffline() {
-  try { const j = await api.get('/api/offline'); st.cached = new Set(j.ids || []); st.bytes = j.bytes || 0; st.maxMB = j.maxMB || 0; st.saving = j.saving || 0; st.ready = true; } catch {}
+  try { const j = await api.get('/api/offline'); st.cached = new Set(j.ids || []); st.at = j.at || {}; st.bytes = j.bytes || 0; st.maxMB = j.maxMB || 0; st.saving = j.saving || 0; st.ready = true; } catch {}
   bus.emit('offline:list', st);
   markRows();
   return st;

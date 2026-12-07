@@ -847,19 +847,21 @@ _saving = {"id": None}
 
 def offline_list():
     d = os.path.join(D["data"], "stream-cache")
-    ids, size = [], 0
+    ids, at, size = [], {}, 0
     try:
         for n in os.listdir(d):
             m = re.fullmatch(r"([\w-]{11})\.(m4a|webm|mp4)", n)
             if m:
                 ids.append(m.group(1))
                 try:
-                    size += os.path.getsize(os.path.join(d, n))
+                    stt = os.stat(os.path.join(d, n))
+                    size += stt.st_size
+                    at[m.group(1)] = int(stt.st_mtime * 1000)
                 except OSError:
                     pass
     except OSError:
         pass
-    return {"ids": ids, "bytes": size, "maxMB": offline_max() // 1048576, "saving": len(_save_q) + (1 if _saving["id"] else 0), "online": _net["ok"]}
+    return {"ids": ids, "at": at, "bytes": size, "maxMB": offline_max() // 1048576, "saving": len(_save_q) + (1 if _saving["id"] else 0), "online": _net["ok"]}
 
 
 def offline_save(ids):

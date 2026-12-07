@@ -21,6 +21,8 @@ import { initYtHealth } from './ythealth.js';
 import { initLink } from './link.js';
 import { initGsync } from './gsync.js';
 import { initRowArrows } from './rowarrows.js';
+import { initAmbient } from './ambient.js';
+import { uiSound, initUiSound } from './uisound.js';
 import { initIntegrations } from './integrations.js';
 import { initAlarm } from './alarm.js';
 import { initRemote } from './remotectl.js';
@@ -48,8 +50,11 @@ import { initLayout } from './layout.js';
 
 // ---------- workspaces (como Hyprland: 1..5) ----------
 const WS = ['home', 'explore', 'music', 'dl', 'sync', 'stats', 'cfg'];
+let wsNow = '';
 function setWs(ws) {
   if (!WS.includes(ws)) ws = 'music';
+  if (wsNow && wsNow !== ws) uiSound('tab', { i: WS.indexOf(ws) });   // al abrir la app no suena, solo al cambiar
+  wsNow = ws;
   $$('#wsNav [data-ws]').forEach((b) => b.classList.toggle('on', b.dataset.ws === ws));
   $$('#wsa > .ws').forEach((w) => (w.hidden = w.dataset.ws !== ws));
   P.set('ws', ws);
@@ -422,6 +427,8 @@ async function boot() {
   initLink();
   initGsync();
   initRowArrows();
+  initAmbient();
+  initUiSound();
   initIntegrations();
   initAlarm();
   initRemote();

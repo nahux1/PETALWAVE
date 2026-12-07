@@ -129,7 +129,10 @@ class MainActivity : Activity() {
     private fun introHtml(): String? = try {
         val set = java.io.File(java.io.File(filesDir, "data"), "settings.json")
         if (set.exists() && Regex("\"intro\"\\s*:\\s*false").containsMatchIn(set.readText())) null
-        else assets.open("intro.html").bufferedReader().use { it.readText() }
+        else assets.open("intro.html").bufferedReader().use { it.readText() }.let { h ->
+            // sonido de entrada apagado: se saca del intro
+            if (set.exists() && Regex("\"introSound\"\\s*:\\s*false").containsMatchIn(set.readText())) h.replace(Regex("<script id=\"inSnd\">[\\s\\S]*?</script>"), "") else h
+        }
     } catch (_: Exception) { null }
 
     private fun askPermissions() {
