@@ -1284,6 +1284,7 @@ body.karaoke .fright .ln.past{opacity:.25}
   .thead{font-size:10px;letter-spacing:.04em;grid-template-columns:minmax(0,1fr) 42px 30px!important}
 }
 /* ---------- animación de entrada (index.html #intro) ---------- */
+/*intro*/
 #intro{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;align-content:center;gap:14px;background:#0d0709;overflow:hidden;transition:opacity .5s ease,transform .5s ease}
 #intro.out{opacity:0;transform:scale(1.06);pointer-events:none}
 #intro .in-glow{position:absolute;width:70vmin;height:70vmin;border-radius:50%;background:radial-gradient(circle,rgba(255,111,165,.32),rgba(255,111,165,0) 65%);animation:inGlow 2.2s ease-out both}
@@ -1304,3 +1305,8 @@ body.karaoke .fright .ln.past{opacity:.25}
 @keyframes inDraw{to{stroke-dashoffset:0}}
 @keyframes inLetter{to{opacity:1;transform:none}}
 @keyframes inGlow{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:scale(1)}}
+/* ya se vio (en la PC, antes de cargar la app): el último cuadro, quieto */
+#intro.in-done *{animation:none!important}
+#intro.in-done .in-p{transform:rotate(var(--r))}#intro.in-done .in-st{opacity:1}#intro.in-done .in-c{transform:none}
+#intro.in-done .in-w{stroke-dashoffset:0}#intro.in-done .in-name i{opacity:1;transform:none}
+/*/intro*/

@@ -11,6 +11,7 @@ using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -182,20 +183,27 @@ static class Launcher
             return 1;
         }
 
-        // ---------- servidor local (oculto) ----------
-        if (!Alive() && !StartServer(data)) return 1;
-        Watchdog(data);
-        Trace("servidor OK");
-
         // ---------- ventana ----------
+        // con WebView2 la ventana se abre enseguida con la animación de entrada y el servidor arranca mientras tanto
         string version;
         if (AppWindow.Available(out version))
         {
             Trace("ventana nativa con WebView2 " + version);
-            AppWindow.Run(Url, data);
+            var ready = new ManualResetEvent(false);
+            bool ok = true;
+            new Thread(() =>
+            {
+                try { if (!Alive() && !StartServer(data)) ok = false; else { Watchdog(data); Trace("servidor OK"); } }
+                catch (Exception e) { ok = false; Trace("servidor: " + e.Message); }
+                ready.Set();
+            }) { IsBackground = true, Name = "arranque-servidor" }.Start();
+            AppWindow.Run(Url, data, ready, () => ok);
         }
         else
         {
+            if (!Alive() && !StartServer(data)) return 1;
+            Watchdog(data);
+            Trace("servidor OK");
             Trace("WebView2 no disponible: uso navegador en modo app");
             BrowserFallback.Run(Url, data);
         }
@@ -526,7 +534,25 @@ static class AppWindow
         }
     }
 
-    public static void Run(string url, string data)
+    // la animación de entrada, sola (sin servidor): se arma con el mismo dibujo y estilos de index.html y ui/app.css
+    // (entre las marcas <!--intro--> y /*intro*/), así queda igual a la que sigue en la página de la app.
+    static string IntroHtml(string data)
+    {
+        try
+        {
+            var set = Path.Combine(data, "settings.json");
+            if (File.Exists(set) && System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(set), @"""intro""\s*:\s*false")) return null;   // la apagaste
+            string html = File.ReadAllText(Path.Combine(Launcher.AppDir, "index.html"), Encoding.UTF8);
+            string css = File.ReadAllText(Path.Combine(Launcher.AppDir, "ui", "app.css"), Encoding.UTF8);
+            int a = html.IndexOf("<!--intro-->"), b = html.IndexOf("<!--/intro-->"), c = css.IndexOf("/*intro*/"), d = css.IndexOf("/*/intro*/");
+            if (a < 0 || b < a || c < 0 || d < c) return null;
+            return "<!doctype html><html><head><meta charset=\"utf-8\"><style>html,body{margin:0;height:100%;background:#0d0709;overflow:hidden}" + css.Substring(c, d - c) +
+                "</style></head><body>" + html.Substring(a, b - a) + "</body></html>";
+        }
+        catch { return null; }
+    }
+
+    public static void Run(string url, string data, WaitHandle serverReady, Func<bool> serverOk)
     {
         Application.EnableVisualStyles();
         var form = new MainForm
@@ -822,7 +848,14 @@ static class AppWindow
                     }
                     catch { }
                 };
-                web.Source = new Uri(url);
+                // primero la animación (sin esperar al servidor), después la app, que arranca desde el último cuadro
+                var intro = IntroHtml(data);
+                var clock = Stopwatch.StartNew();
+                if (intro != null) core.NavigateToString(intro);
+                await Task.Run(() => serverReady.WaitOne());
+                if (!serverOk()) { form.Close(); return; }
+                if (intro != null) { var left = 1750 - (int)clock.ElapsedMilliseconds; if (left > 0) await Task.Delay(left); }
+                web.Source = new Uri(url + (intro != null ? "/?intro=done" : ""));
             }
             catch (Exception ex)
             {

@@ -398,7 +398,7 @@ function initViz() {
 function hideIntro() {
   const el = document.getElementById('intro');
   if (!el) return;
-  const wait = Math.max(0, 1600 - performance.now());
+  const wait = el.classList.contains('in-done') ? 150 : Math.max(0, 1600 - performance.now());
   setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 520); }, wait);
 }
 async function boot() {

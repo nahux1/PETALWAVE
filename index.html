@@ -11,7 +11,7 @@
 <body>
 <!-- animación de entrada: la flor del logo se abre, se dibuja la onda y aparece el nombre; se va cuando la app terminó de cargar
      (ui/js/app.js hideIntro). Se puede apagar en ajustes → apariencia. -->
-<div id="intro" aria-hidden="true">
+<!--intro--><div id="intro" aria-hidden="true">
   <div class="in-glow"></div>
   <svg class="in-logo" viewBox="0 0 200 200">
     <defs><radialGradient id="inPetal" cx="50%" cy="70%" r="70%"><stop offset="0" stop-color="#ffe3ee"/><stop offset=".55" stop-color="#ff9cc2"/><stop offset="1" stop-color="#e2558d"/></radialGradient></defs>
@@ -19,11 +19,13 @@
     <path class="in-w" pathLength="1" d="M22 150C38 150 44 132 58 132S78 168 96 168S116 120 132 120S150 160 164 160S176 150 182 150"/>
   </svg>
   <div class="in-name"><i style="--i:0">P</i><i style="--i:1">e</i><i style="--i:2">t</i><i style="--i:3">a</i><i style="--i:4">l</i><i style="--i:5">w</i><i style="--i:6">a</i><i style="--i:7">v</i><i style="--i:8">e</i></div>
-</div>
+</div><!--/intro-->
 <script>
   // antes de que cargue la app: si la apagaste en ajustes, no se muestra (no se mira el "reducir movimiento" del
   // sistema: en muchas PCs viene apagado de fábrica y la animación no aparecía). Por las dudas, nunca queda más de 8 s.
   try { var pf = JSON.parse(localStorage.getItem('pw-prefs') || '{}'); if (pf.intro === false) document.getElementById('intro').remove(); } catch (e) {}
+  // en la PC la animación ya se vio en la ventana antes de que cargara la app: acá sigue quieta en el último cuadro
+  if (/[?&]intro=done/.test(location.search)) { var ie = document.getElementById('intro'); if (ie) ie.classList.add('in-done'); try { history.replaceState(null, '', location.pathname); } catch (e) {} }
   setTimeout(function () { var i = document.getElementById('intro'); if (i) i.remove(); }, 8000);
 </script>
 <!-- íconos (trazo fino, estilo terminal) -->
