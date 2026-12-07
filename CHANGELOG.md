@@ -1,5 +1,10 @@
 # petalwave — registro de cambios
 
+## 2.26.2 — Discord de fábrica y nombre en el mezclador de volumen (solo Windows)
+- **Discord**: `PETALWAVE_APP_ID` (aplicación "Petalwave" en discord.com/developers, con logo) se usa si no hay ID propio; el ajuste queda en un interruptor y el ID propio en "avanzado".
+- **Mezclador de volumen**: `build/Launcher.cs` `AudioName` busca cada 5 s, en todas las salidas activas, las sesiones de audio de procesos que cuelgan del lanzador (WebView2) y les pone `SetDisplayName("Petalwave")` y `SetIconPath(petalwave.exe,0)`.
+- Android sin cambios (1.21.1).
+
 ## 2.26.1 — editar playlists y encabezado compacto en el celular
 - **`ui/js/pledit.js`**: editor de playlist en un modal (pantalla completa en el celular): arrastre propio con pointer events desde la manija ≡ (`touch-action:none`, `setPointerCapture`, desplazamiento automático cerca de los bordes), ✕ para sacar, ordenar por título/artista/duración/invertir/mezclar, deshacer (hasta 30 pasos) y nombre. Guarda con `rename` + `set` solo si cambió algo; tocar afuera no lo cierra. Reemplaza "renombrar" en playlists con canciones; también en «Me gusta».
 - `modal()` respeta `data-nofocus` (en el celular el primer campo abría el teclado y los toques caían sobre las teclas). Probado con toques reales en el emulador.
