@@ -1,15 +1,18 @@
 // descargas inteligentes: Petalwave baja solo tus favoritas para escuchar sin internet
-// - qué baja: primero tus ♥ que todavía suenan online, después lo mejor de "descubrí" (según tus gustos)
-// - cuándo: al abrir y cada 3 horas; en Android, por defecto solo con WiFi
+// - qué baja, en este orden: tus ♥ que todavía suenan online; las online que escuchás enteras y seguido (tu perfil de
+//   gustos, taste.js); y las recomendaciones de "descubrí" que más coinciden con vos. Nunca lo que salteás mucho ni lo
+//   que marcaste "no me interesa".
+// - cuándo: al abrir y cada 12 horas; en cada vuelta se recalculan las recomendaciones con tus gustos de ese momento.
+//   En Android, por defecto solo con WiFi.
 // - cuánto: como mucho 10 por vez y hasta el límite que elijas (ajustes → descargas)
 // - espacio: siempre deja libre lo que elijas (1 GB por defecto); si no hay, no baja nada y avisa
 import { P, api, bus, toast, local } from './core.js';
 import { D, T } from './data.js';
-import { recsOnline } from './taste.js';
+import { recsOnline, profile } from './taste.js';
 
 const DONE_KEY = 'pw-smartdl';      // videoIds que ya se bajaron solos (para respetar el límite)
 const LAST_KEY = 'pw-smartdl-last';
-const EVERY = 3 * 3600e3;
+const EVERY = 12 * 3600e3;
 const PER_RUN = 10;
 let running = false;
 
@@ -61,14 +64,29 @@ export async function runSmartDl({ force = false } = {}) {
     const have = new Set(D.tracks.map((t) => t.ytId).filter(Boolean));
     let queued = new Set();
     try { const j = await api.get('/api/downloads'); for (const x of [...(j.active || []), ...(j.history || [])].filter((x) => x.status !== 'error' && x.status !== 'cancelado')) { const m = /[?&]v=([\w-]{11})/.exec(x.url || ''); if (m) queued.add(m[1]); } } catch {}
-    const want = [];
-    const add = (vid) => { if (vid && !have.has(vid) && !done.has(vid) && !queued.has(vid) && !want.includes(vid)) want.push(vid); };
+    // candidatas con puntaje: cuanto más alto, antes se baja
+    const prof = profile();
+    const own = (vid) => prof.O.get('yt:' + vid) || 0;   // cómo la escuchás vos: entera y seguido (+) o salteada (−)
+    const cand = new Map();
+    const add = (vid, w) => {
+      if (!vid || have.has(vid) || done.has(vid) || queued.has(vid)) return;
+      if (prof.nope.has('yt:' + vid) || own(vid) < -0.15) return;   // "no me interesa" o la salteás
+      cand.set(vid, Math.max(cand.get(vid) || -Infinity, w + own(vid)));
+    };
     // 1) tus me gusta que todavía son online
     const liked = D.playlists.find((p) => p.id === 'liked');
-    for (const id of (liked ? liked.tracks : [])) { const t = T(id); if (t && t.remote) add(t.ytId); }
-    // 2) lo mejor de "descubrí"
-    if (want.length < room) { try { const r = await recsOnline(); for (const it of r.items.slice(0, 15)) add(it.videoId); } catch {} }
-    const pick = want.slice(0, room);
+    for (const id of (liked ? liked.tracks : [])) { const t = T(id); if (t && t.remote && t.available !== false) add(t.ytId, 3); }
+    // 2) las online que escuchás enteras y seguido (aunque no les diste ♥)
+    for (const [k, v] of prof.O) if (k.startsWith('yt:') && v > 0.35) add(k.slice(3), 2);
+    // 3) recomendaciones recalculadas ahora con tus gustos (solo las que más coinciden)
+    if ([...cand.keys()].length < room) {
+      try {
+        const r = await recsOnline({ force: true });
+        const items = (r.items || []).filter((it) => it.videoId && (it.score == null || it.score >= 0.25)).slice(0, 20);
+        items.forEach((it, i) => add(it.videoId, 1 + (it.score || 0) - i * 0.01));
+      } catch {}
+    }
+    const pick = [...cand.entries()].sort((a, b) => b[1] - a[1]).map(([v]) => v).slice(0, room);
     if (!pick.length) return { queued: 0 };
     const d = P.get('dl') || {};
     const format = d.format === 'mp4' || !d.format ? 'mp3' : d.format;

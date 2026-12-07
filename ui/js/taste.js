@@ -148,7 +148,12 @@ const prettyArtist = (n) => { const t = D.tracks.find((x) => norm(x._a) === n) |
 
 // ---------- puntaje ----------
 // azar estable durante el día (la lista no cambia en cada clic, pero sí de un día a otro)
-const dayRand = (s) => { let h = 2166136261 ^ Math.floor(Date.now() / DAY); for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return ((h >>> 0) % 1000) / 1000; };
+// "otra mezcla" / "buscar nuevas": cambia el azar del día y baja lo que se acaba de mostrar, así sale otra cosa
+let salt = 0, avoid = new Set();
+export function reshuffle(shown) { salt++; avoid = new Set(shown || []); }
+const fresh = (id) => (avoid.has(id) ? -0.45 : 0);
+const spread = () => (salt ? 0.55 : 0.3);   // con "otra mezcla", más azar
+const dayRand = (s) => { let h = 2166136261 ^ (Math.floor(Date.now() / DAY) + salt * 7919); for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return ((h >>> 0) % 1000) / 1000; };
 export function score(t, p = profile()) {
   const f = features(t);
   const g = (k) => p.A.get(k) || 0;
@@ -217,7 +222,7 @@ export function recsLocal(n = 40) {
     if (now - last < DAY) fin -= 0.7;                 // la escuchaste hoy
     else if (now - last < 3 * DAY) fin -= 0.3;
     if (!(D.plays || {})[t.id] && !last) fin += 0.12;  // todavía no la escuchaste
-    fin += (dayRand(t.id) - 0.5) * 0.3;                // un poco de azar para descubrir
+    fin += (dayRand(t.id) - 0.5) * spread() + fresh(t.id);   // un poco de azar para descubrir
     scored.push({ t, final: fin, f: r.f, why: reason(t, r) });
   }
   return pick(scored, n).filter((x) => x.final > -0.3).map((x) => ({ id: x.t.id, why: x.why, score: x.final }));
@@ -268,11 +273,11 @@ export async function recsOnline({ force = false, n = 40 } = {}) {
       const t = T('yt_' + vid) || remoteTrack(c.it);
       if (haveTitle.has(titleKey(t))) continue;          // ya la tenés (otra subida de la misma canción)
       const r = score(t, p);
-      const fin = r.s + 0.25 * Math.log1p(c.hits) + 0.2 * (1 - c.rank) + (dayRand(vid) - 0.5) * 0.25;
+      const fin = r.s + 0.25 * Math.log1p(c.hits) + 0.2 * (1 - c.rank) + (dayRand(vid) - 0.5) * spread() + fresh('yt_' + vid);
       scored.push({ t, final: fin, f: r.f, why: r.parts.artist > 0.1 ? reason(t, r) : c.src.includes('radio') ? 'parecida a lo que escuchás' : reason(t, r), it: c.it });
     }
     const best = pick(scored, n, 2);
-    const out = { at: Date.now(), seeds, artists, items: best.map((x) => ({ ...x.it, why: x.why })) };
+    const out = { at: Date.now(), seeds, artists, items: best.map((x) => ({ ...x.it, why: x.why, score: Math.round(x.final * 100) / 100 })) };
     local.set(CACHE_KEY, out);
     return out;
   })();
@@ -344,7 +349,7 @@ function rankWith(list, fn, n, perArtist = 3) {
     let fin = r.s + extra.add;
     const last = p.lastPlay.get(k) || 0;
     if (now - last < DAY) fin -= 0.5;
-    fin += (dayRand(t.id) - 0.5) * 0.25;
+    fin += (dayRand(t.id) - 0.5) * spread() + fresh(t.id);
     scored.push({ t, final: fin, f: r.f, why: extra.why || reason(t, r) });
   }
   return pick(scored, n, perArtist).map((x) => ({ id: x.t.id, why: x.why, score: x.final }));

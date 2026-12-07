@@ -1310,3 +1310,14 @@ body.karaoke .fright .ln.past{opacity:.25}
 #intro.in-done .in-p{transform:rotate(var(--r))}#intro.in-done .in-st{opacity:1}#intro.in-done .in-c{transform:none}
 #intro.in-done .in-w{stroke-dashoffset:0}#intro.in-done .in-name i{opacity:1;transform:none}
 /*/intro*/
+/* ---------- filas de costado: flechas en vez de la barra de desplazamiento (ui/js/rowarrows.js) ---------- */
+.home-row{scrollbar-width:none}.home-row::-webkit-scrollbar{display:none}
+.harrows{position:relative}
+.harrows .ha{position:absolute;top:calc(50% - 22px);z-index:3;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;padding:0;cursor:pointer;
+  color:var(--fg);background:color-mix(in srgb,var(--deep) 82%,transparent);border:1px solid var(--bd-on);backdrop-filter:blur(8px);
+  box-shadow:0 6px 18px rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .18s,transform .18s,background .15s}
+.harrows .ha-l{left:4px}.harrows .ha-r{right:4px}
+.harrows.can-l .ha-l,.harrows.can-r .ha-r{opacity:.92;pointer-events:auto}
+.harrows .ha:hover{background:var(--ac);color:var(--deep);transform:scale(1.08)}
+.harrows .ha:active{transform:scale(.94)}
+@media (pointer:coarse){.harrows .ha{display:none}}

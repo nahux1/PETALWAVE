@@ -20,6 +20,7 @@ import { initOffline, isOffline, playable } from './offline.js';
 import { initYtHealth } from './ythealth.js';
 import { initLink } from './link.js';
 import { initGsync } from './gsync.js';
+import { initRowArrows } from './rowarrows.js';
 import { initIntegrations } from './integrations.js';
 import { initAlarm } from './alarm.js';
 import { initRemote } from './remotectl.js';
@@ -420,6 +421,7 @@ async function boot() {
   initYtHealth();
   initLink();
   initGsync();
+  initRowArrows();
   initIntegrations();
   initAlarm();
   initRemote();

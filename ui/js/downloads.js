@@ -3,6 +3,7 @@ import { $, $$, bus, P, api, esc, toast, host, ago, icon } from './core.js';
 import { D } from './data.js';
 import { playList } from './player.js';
 import { spotifyLinksToDownloads } from './spotui.js';
+const SPOTIFY_OFF = true;   // Spotify apagado por ahora (no se inicia sesión ni se leen sus links)
 
 const Q = { mp3: ['320', '256', '192', '128'], m4a: ['best'], opus: ['best'], mp4: ['2160', '1440', '1080', '720', '480', '360'] };
 const QL = (f, q) => (f === 'mp4' ? q + 'p' : q === 'best' ? 'la mejor disponible' : q + ' kbps');
@@ -45,7 +46,7 @@ function onUrlInput() {
   const src = $('#dlSrc'); src.className = 'src'; src.textContent = '';
   if (!urls.length) return;
   if (urls.length > 1) { src.className = 'src yt'; src.textContent = `${urls.length} links`; return; }
-  if (/open\.spotify\.com\//i.test(urls[0])) { src.className = 'src sp'; src.textContent = '● Spotify → se baja desde YouTube Music'; return; }
+  if (/open\.spotify\.com\//i.test(urls[0])) { src.className = 'src sp'; src.textContent = '● Spotify: por ahora no está disponible'; return; }
   const a = analyzeUrl(urls[0]);
   if (!a || a.kind === 'other') return;
   src.className = 'src ' + a.kind;
@@ -89,7 +90,8 @@ async function submit(e) {
   // links de Spotify: se leen las canciones y se bajan desde YouTube Music (el audio de Spotify tiene DRM)
   const spot = urls.filter((x) => /open\.spotify\.com\//i.test(x)), rest = urls.filter((x) => !/open\.spotify\.com\//i.test(x));
   $('#dlUrl').value = ''; onUrlInput(); lastUrl = '';
-  if (spot.length) {
+  if (spot.length && SPOTIFY_OFF) toast('Spotify por ahora no está disponible', { sub: 'buscá la canción en Petalwave y bajala desde YouTube Music', kind: 'warn', ms: 4500 });
+  else if (spot.length) {
     const n = await spotifyLinksToDownloads(spot, { format: fmt === 'mp4' ? 'mp3' : fmt, quality: fmt === 'mp4' ? '320' : b.quality, cookies: b.cookies }, log);
     if (n) toast(`${n} canciones de Spotify en cola ⇣`, { sub: 'buscadas y bajadas desde YouTube Music' });
   }

@@ -4,6 +4,10 @@
 - `index.html` `#intro` + `ui/app.css` (entre `<!--intro-->` y `/*intro*/`): pétalos, centro, estambres, onda (stroke-dashoffset) y nombre; `hideIntro()` en `app.js` la desvanece al terminar el arranque (mínimo 1,6 s, máximo 8 s). Opción `intro` (ajustes → apariencia); no depende de `prefers-reduced-motion`.
 - Windows (`build/Launcher.cs`): la ventana se abre enseguida con la animación (`NavigateToString`, armada desde las marcas) mientras el servidor arranca en otro hilo; después carga la app con `?intro=done` (último cuadro quieto → se desvanece).
 - Android: `makeIntro` (gradle) genera `assets/intro.html`; `MainActivity` la muestra en el WebView antes de que arranque el servidor de Python, en lugar de la flor que giraba.
+- «otra mezcla» / «buscar nuevas»: `taste.js` `reshuffle()` cambia la semilla del azar del día y baja lo recién mostrado (`fresh`, −0,45); antes `dayRand` daba la misma lista todo el día.
+- Descargas inteligentes cada 12 h (`smartdl.js`): candidatas con puntaje — ♥ online (3), canciones online con afinidad propia > 0,35 (2) y recomendaciones recalculadas con `recsOnline({force:true})` con `score` ≥ 0,25; fuera las de afinidad negativa y "no me interesa".
+- Filas de costado (`.home-row`): sin barra, flechas ‹ › propias (`ui/js/rowarrows.js`); ocultas en pantallas táctiles.
+- Spotify apagado por ahora: sin pestaña ni fila en ajustes; sus links en Descargas avisan que no está disponible (el código queda).
 - Android 1.21.2.
 
 ## 2.26.2 — Discord de fábrica y nombre en el mezclador de volumen (solo Windows)

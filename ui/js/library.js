@@ -8,7 +8,7 @@ import { playList, playNext, addQueue, radio, S as PS, current } from './player.
 import { openRadio } from './ytmui.js';
 import { isLiked, toggleLike } from './likes.js';
 import { sharePlaylist, importDialog } from './share.js';
-import { signal, recsLocal, recsOnline, cachedDiscover, profile, nope, recsMood, recsTime, moodOnline, MOODS, SLOTS, slotNow } from './taste.js';
+import { signal, recsLocal, recsOnline, cachedDiscover, profile, nope, recsMood, recsTime, moodOnline, MOODS, SLOTS, slotNow, reshuffle } from './taste.js';
 
 // ---------- recomendaciones (taste.js) ----------
 // se calculan al entrar a la vista o con "actualizar" (no en cada canción, para que la lista no salte)
@@ -292,7 +292,14 @@ function bindHeader(head, list) {
   }));
   head.querySelectorAll('[data-h]').forEach((b) => (b.onclick = async () => {
     if (b.dataset.h === 'sharepl') return sharePlaylist(view.key);
-    if (b.dataset.h === 'recsnew') { if (view.type === 'disc') return loadDisc(true); if (view.type === 'mix') { loadMix(view.key); return render(); } REC.local = recsLocal(60); for (const r of REC.local) WHY.set(r.id, r.why); return render(); }
+    if (b.dataset.h === 'recsnew') {
+      // otra tanda de verdad: se cambia el azar y lo que se acaba de mostrar queda para después
+      reshuffle(ids);
+      $('#lbody').scrollTop = 0;
+      if (view.type === 'disc') return loadDisc(true);
+      if (view.type === 'mix') { loadMix(view.key); render(); return toast('otra mezcla ✓', { ms: 1200 }); }
+      REC.local = recsLocal(60); for (const r of REC.local) WHY.set(r.id, r.why); render(); return toast('otra mezcla ✓', { ms: 1200 });
+    }
     const a = b.dataset.h;
     if (a === 'editrule') return openRuleEditor(ruleById(view.key));
     if (a === 'delrule') {
