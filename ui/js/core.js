@@ -241,7 +241,8 @@ export function modal({ title, html, actions = [], onOpen, wide }) {
     }));
     m.onclick = (e) => { if (e.target === m) close(null); };
     if (onOpen) onOpen(box);
-    const f = box.querySelector('input,textarea,select'); if (f) setTimeout(() => f.focus(), 30);
+    // el primer campo se selecciona solo (salvo data-nofocus: en el celular abriría el teclado de golpe)
+    const f = box.querySelector('input,textarea,select'); if (f && !f.hasAttribute('data-nofocus')) setTimeout(() => f.focus(), 30);
   });
 }
 export function prompt2(title, label, value = '') {

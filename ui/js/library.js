@@ -46,6 +46,7 @@ import { rules, ruleById, ruleTracks, editRule, removeRule } from './ruleplaylis
 import { recognizedHistory } from './recognize.js';
 import { renderMap, mapLeave } from './musicmap.js';
 import { openTikTok } from './tiktok.js';
+import { editPlaylist } from './pledit.js';
 import { PC, pcName, isPcLinked, syncNow as pcSync, downloadFromPc } from './link.js';
 import { recordNav } from './adapt.js';
 import { renderCast, castMenu, castLeave } from './cast.js';
@@ -152,7 +153,7 @@ const viewSorts = new Map();
 const vkey = () => view.type + ':' + (typeof view.key === 'object' ? JSON.stringify(view.key) : view.key || '');
 const curSort = () => (view.type === 'songs' ? P.get('libSort') : viewSorts.get(vkey()) || null);
 // "✈ mantener sin internet": botón (solo si la playlist tiene canciones online) y qué canciones tiene cada una
-const keepBtn = (key, list) => (list.some((t) => t.remote) || isKept(key) ? `<button class="cb ${isKept(key) ? 'on' : ''}" data-h="offkeep" title="las canciones online de esta playlist (y las que le sumes) se guardan solas para escucharlas sin internet">✈ ${isKept(key) ? 'siempre sin internet ✓' : 'mantener sin internet'}</button>` : '');
+const keepBtn = (key, list) => (list.some((t) => t.remote) || isKept(key) ? `<button class="cb ${isKept(key) ? 'on' : ''}" data-h="offkeep" title="las canciones online de esta playlist (y las que le sumes) se guardan solas para escucharlas sin internet">✈ <span>${isKept(key) ? 'siempre sin internet ✓' : 'mantener sin internet'}</span></button>` : '');
 setKeepResolver((key) => {
   const [type, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
   if (type === 'pl') { const p = D.playlists.find((x) => x.id === id); return p ? p.tracks.map(T).filter(Boolean) : []; }
@@ -230,8 +231,9 @@ function headerHtml(list) {
     }
     case 'pl': { const p = D.playlists.find((x) => x.id === view.key) || (view.key === 'liked' ? { id: 'liked', name: 'Me gusta', tracks: [] } : null);
       const shareBtn = `<button class="cb" data-h="sharepl" title="código QR para pasarla a otro Petalwave">${icon('qr')} compartir</button>`;
-      if (p && p.id === 'liked') return big('Me gusta', firstCover(list), p.tracks.length ? `${p.tracks.length} ${p.tracks.length === 1 ? 'canción' : 'canciones'} · tocá ♥ en el reproductor para sumar más` : 'todavía vacía: tocá ♥ mientras suena una canción', p.tracks.length ? shareBtn : '');
-      return p ? big(p.name, firstCover(list), 'playlist · arrastrá para ordenar', `${shareBtn}${keepBtn('pl:' + p.id, list)}<button class="cb" data-h="rename">renombrar</button><button class="cb danger" data-h="delpl">borrar</button>`) : ''; }
+      const editBtn = `<button class="cb" data-h="editpl" title="cambiar el orden, sacar canciones o el nombre">✎ editar</button>`;
+      if (p && p.id === 'liked') return big('Me gusta', firstCover(list), p.tracks.length ? `${p.tracks.length} ${p.tracks.length === 1 ? 'canción' : 'canciones'} · tocá ♥ en el reproductor para sumar más` : 'todavía vacía: tocá ♥ mientras suena una canción', p.tracks.length ? editBtn + shareBtn : '');
+      return p ? big(p.name, firstCover(list), 'playlist', `${p.tracks.length ? editBtn : ''}${shareBtn}${keepBtn('pl:' + p.id, list)}${p.tracks.length ? '' : '<button class="cb" data-h="rename">renombrar</button>'}<button class="cb danger" data-h="delpl">borrar</button>`) : ''; }
     case 'auto': { const a = D.auto.find((x) => x.id === view.key); return a ? big(a.name, firstCover(list), a.desc, `<button class="cb" data-h="savepl">guardar como playlist</button>`) : ''; }
     case 'ytm': {
       const l = ytm.lists.get(view.key) || {};
@@ -303,6 +305,7 @@ function bindHeader(head, list) {
     if (a === 'play') playList(ids, 0, { shuffle: false });
     if (a === 'shuffle') playList(ids, Math.floor(Math.random() * ids.length), { shuffle: true });
     if (a === 'radio') radio(ids[0]);
+    if (a === 'editpl') { await editPlaylist(view.key); render(); return; }
     if (a === 'rename') { const n = await prompt2('Renombrar playlist', 'Nombre nuevo:', (D.playlists.find((p) => p.id === view.key) || {}).name); if (n) { await plOp({ id: view.key, rename: n }); render(); } }
     if (a === 'delpl') { const p = D.playlists.find((x) => x.id === view.key); if (await confirm2('Borrar playlist', `¿Borrar «${esc(p.name)}»? Las canciones no se borran.`, 'borrar', true)) { await plOp({ id: view.key, delete: true }); go({ type: 'songs' }); } }
     if (a === 'novideo') { $('#fKind').value = $('#fKind').value === 'audio' ? '' : 'audio'; render(); return; }

@@ -1,5 +1,12 @@
 # petalwave — registro de cambios
 
+## 2.26.1 — editar playlists y encabezado compacto en el celular
+- **`ui/js/pledit.js`**: editor de playlist en un modal (pantalla completa en el celular): arrastre propio con pointer events desde la manija ≡ (`touch-action:none`, `setPointerCapture`, desplazamiento automático cerca de los bordes), ✕ para sacar, ordenar por título/artista/duración/invertir/mezclar, deshacer (hasta 30 pasos) y nombre. Guarda con `rename` + `set` solo si cambió algo; tocar afuera no lo cierra. Reemplaza "renombrar" en playlists con canciones; también en «Me gusta».
+- `modal()` respeta `data-nofocus` (en el celular el primer campo abría el teclado y los toques caían sobre las teclas). Probado con toques reales en el emulador.
+- Celular (≤700 px): encabezado de playlist en grilla (portada de 64 px al lado del título) y botones en una sola fila desplazable; fila de columnas más chica.
+- Traducciones: «✈ mantener sin internet» (texto en un `span` aparte), «recomendadas», textos del editor.
+- Android 1.21.1.
+
 ## 2.26.0 — cuenta con Google Drive, PC + celular, «¿Qué suena?» y estadísticas online
 - **Cuenta (Google Drive `appDataFolder`)**: `src/gdrive.js` / `server.py g_*` — OAuth para apps instaladas con PKCE, vuelta a `http://127.0.0.1:<puerto>/gauth` (exenta de Sec-Fetch-Site, la protegen `state` + PKCE), scopes `openid email drive.appdata`, refresh token en `data/google.json`. Un archivo `petalwave-sync.json`; escritura con control de versión (409 si otro equipo guardó). Cliente en `ui/google-client.json` (fuera de git, entra en la versión con `ui/`). `ui/js/gsync.js`: merge de 3 vías por playlist (uid en Drive, "base" por equipo en `/api/gsync/state`), claves `yt:<id>` o `f:<título>|<artista>`, borrados y renombres, ediciones mínimas (no se tocan ids que el equipo no reconoce), lee la lista del servidor antes de juntar. Pruebas: `ui/js/tests/gsync.test.js` (19).
 - **Vincular PC y celular**: `/l/*` en el servidor de la red (`src/remote.js`, puerto 3738, clave propia de 256 bits): biblioteca, playlists, `media`/`cover` con Range. Android `link_*`: QR `PWL1.`, ids `lk_<id>` que suenan por `/lk/`, bajadas a `Música/Petalwave PC`, merge de 3 vías cada 10 min. Ids de playlist únicos (dos en el mismo ms) en los dos lados; `set` respeta ids que ya estaban.
