@@ -42,6 +42,7 @@ export async function renderSettings() {
     </div>
     <div class="cfgsec"><h3>◐ tema</h3>
       <div class="themes">${Object.entries(allThemes()).map(([k, t]) => `<button class="th-card ${p.theme === k ? 'on' : ''}" data-theme="${k}" title="${esc(t.desc)}">${sw(t)}<b>${t.mine ? '✎ ' : ''}${esc(t.name)}</b><div class="m">${esc(t.desc)}</div></button>`).join('')}</div>
+      ${chk('intro', 'animación de entrada', 'la flor de Petalwave al abrir la app')}
       ${chk('autoTheme', 'tema automático', 'uno de día y otro de noche', 'Cambia solo de tema según la hora. Si está activo "colores de la carátula", manda la carátula.')}
       <div class="cfrow"><span>de día · de noche<span class="m">desde las ${+p.dayFrom || 7} h · desde las ${+p.nightFrom || 20} h</span></span><span><select data-ps="dayTheme">${Object.entries(allThemes()).map(([k, t]) => `<option value="${k}" ${p.dayTheme === k ? 'selected' : ''}>${esc(t.name || k)}</option>`).join('')}</select> <select data-ps="nightTheme">${Object.entries(allThemes()).map(([k, t]) => `<option value="${k}" ${p.nightTheme === k ? 'selected' : ''}>${esc(t.name || k)}</option>`).join('')}</select></span></div>
       ${chk('dyn', 'colores de la carátula', 'usa los colores de la portada · tecla c', 'Mientras suena algo, los colores del tema se reemplazan por los de la portada de la canción. Elegir un tema lo apaga.')}

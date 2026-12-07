@@ -1283,3 +1283,24 @@ body.karaoke .fright .ln.past{opacity:.25}
   .lhead .acts .go{padding:7px 16px}
   .thead{font-size:10px;letter-spacing:.04em;grid-template-columns:minmax(0,1fr) 42px 30px!important}
 }
+/* ---------- animación de entrada (index.html #intro) ---------- */
+#intro{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;align-content:center;gap:14px;background:#0d0709;overflow:hidden;transition:opacity .5s ease,transform .5s ease}
+#intro.out{opacity:0;transform:scale(1.06);pointer-events:none}
+#intro .in-glow{position:absolute;width:70vmin;height:70vmin;border-radius:50%;background:radial-gradient(circle,rgba(255,111,165,.32),rgba(255,111,165,0) 65%);animation:inGlow 2.2s ease-out both}
+#intro .in-logo{position:relative;width:min(46vmin,250px);height:auto;overflow:visible}
+#intro .in-flower{transform-origin:100px 100px;animation:inSpin 1.6s cubic-bezier(.2,.8,.2,1) both}
+#intro .in-p{transform-origin:100px 100px;transform:rotate(var(--r)) scale(0);animation:inPetal .55s cubic-bezier(.3,1.5,.5,1) both;animation-delay:calc(.12s + var(--i) * .09s)}
+#intro .in-p path{fill:url(#inPetal);stroke:#ffd0e2;stroke-width:1.2}
+#intro .in-st{opacity:0;animation:inFade .4s ease .7s both}
+#intro .in-st line{stroke:#c93a72;stroke-width:1.4}#intro .in-st circle{fill:#c93a72}
+#intro .in-c{fill:#fff4f8;transform-origin:100px 100px;transform:scale(0);animation:inPop .4s cubic-bezier(.3,1.6,.5,1) .62s both}
+#intro .in-w{fill:none;stroke:#fff;stroke-width:7;stroke-linecap:round;filter:drop-shadow(0 0 6px rgba(255,111,165,.9));stroke-dasharray:1;stroke-dashoffset:1;animation:inDraw .8s ease-in-out .75s both}
+#intro .in-name{position:relative;font:600 clamp(20px,4.2vmin,30px)/1 'JetBrains Mono',Consolas,monospace;letter-spacing:.32em;color:#ffe3ee;margin-left:.32em}
+#intro .in-name i{font-style:normal;display:inline-block;opacity:0;transform:translateY(8px);animation:inLetter .35s ease both;animation-delay:calc(1s + var(--i) * .045s)}
+@keyframes inPetal{to{transform:rotate(var(--r)) scale(1)}}
+@keyframes inSpin{from{transform:rotate(-70deg) scale(.85)}to{transform:rotate(0) scale(1)}}
+@keyframes inPop{to{transform:scale(1)}}
+@keyframes inFade{to{opacity:1}}
+@keyframes inDraw{to{stroke-dashoffset:0}}
+@keyframes inLetter{to{opacity:1;transform:none}}
+@keyframes inGlow{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:scale(1)}}

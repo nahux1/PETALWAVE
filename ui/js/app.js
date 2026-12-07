@@ -394,6 +394,13 @@ function initViz() {
 }
 
 // ---------- arranque ----------
+// la animación de entrada (index.html) se va cuando ya está todo cargado, pero no antes de 1,6 s (que se vea entera)
+function hideIntro() {
+  const el = document.getElementById('intro');
+  if (!el) return;
+  const wait = Math.max(0, 1600 - performance.now());
+  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 520); }, wait);
+}
 async function boot() {
   let server = {};
   try { server = await api.get('/api/settings'); } catch {}
@@ -444,6 +451,7 @@ async function boot() {
   setTimeout(() => import('./welcome.js').then((m) => m.maybeWelcome()), 600);   // bienvenida la primera vez
   player.renderNP();
   setWs(P.get('ws') || 'music');
+  hideIntro();
   // ---- cola infinita: mientras Petalwave esté abierto (aunque esté minimizado o en la bandeja) la música no se corta.
   // Cuando quedan pocas canciones se suman más: primero parecidas a la que suena, después tus recomendaciones,
   // después de tu biblioteca. Se apaga en ajustes → reproducción, o poniendo "repetir". Solo se corta al cerrar Petalwave.

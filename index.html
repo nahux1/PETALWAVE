@@ -9,6 +9,23 @@
 <link rel="stylesheet" href="/ui/app.css">
 </head>
 <body>
+<!-- animación de entrada: la flor del logo se abre, se dibuja la onda y aparece el nombre; se va cuando la app terminó de cargar
+     (ui/js/app.js hideIntro). Se puede apagar en ajustes → apariencia. -->
+<div id="intro" aria-hidden="true">
+  <div class="in-glow"></div>
+  <svg class="in-logo" viewBox="0 0 200 200">
+    <defs><radialGradient id="inPetal" cx="50%" cy="70%" r="70%"><stop offset="0" stop-color="#ffe3ee"/><stop offset=".55" stop-color="#ff9cc2"/><stop offset="1" stop-color="#e2558d"/></radialGradient></defs>
+    <g class="in-flower"><g class="in-p" style="--i:0;--r:0deg"><path d="M100 100C78 78 74 44 90 30L100 39L110 30C126 44 122 78 100 100Z"/></g><g class="in-p" style="--i:1;--r:72deg"><path d="M100 100C78 78 74 44 90 30L100 39L110 30C126 44 122 78 100 100Z"/></g><g class="in-p" style="--i:2;--r:144deg"><path d="M100 100C78 78 74 44 90 30L100 39L110 30C126 44 122 78 100 100Z"/></g><g class="in-p" style="--i:3;--r:216deg"><path d="M100 100C78 78 74 44 90 30L100 39L110 30C126 44 122 78 100 100Z"/></g><g class="in-p" style="--i:4;--r:288deg"><path d="M100 100C78 78 74 44 90 30L100 39L110 30C126 44 122 78 100 100Z"/></g><g class="in-st"><line x1="100" y1="100" x2="100.0" y2="78.0"/><circle cx="100.0" cy="78.0" r="2.6"/><line x1="100" y1="100" x2="112.9" y2="82.2"/><circle cx="112.9" cy="82.2" r="2.6"/><line x1="100" y1="100" x2="120.9" y2="93.2"/><circle cx="120.9" cy="93.2" r="2.6"/><line x1="100" y1="100" x2="120.9" y2="106.8"/><circle cx="120.9" cy="106.8" r="2.6"/><line x1="100" y1="100" x2="112.9" y2="117.8"/><circle cx="112.9" cy="117.8" r="2.6"/><line x1="100" y1="100" x2="100.0" y2="122.0"/><circle cx="100.0" cy="122.0" r="2.6"/><line x1="100" y1="100" x2="87.1" y2="117.8"/><circle cx="87.1" cy="117.8" r="2.6"/><line x1="100" y1="100" x2="79.1" y2="106.8"/><circle cx="79.1" cy="106.8" r="2.6"/><line x1="100" y1="100" x2="79.1" y2="93.2"/><circle cx="79.1" cy="93.2" r="2.6"/><line x1="100" y1="100" x2="87.1" y2="82.2"/><circle cx="87.1" cy="82.2" r="2.6"/></g><circle class="in-c" cx="100" cy="100" r="11"/></g>
+    <path class="in-w" pathLength="1" d="M22 150C38 150 44 132 58 132S78 168 96 168S116 120 132 120S150 160 164 160S176 150 182 150"/>
+  </svg>
+  <div class="in-name"><i style="--i:0">P</i><i style="--i:1">e</i><i style="--i:2">t</i><i style="--i:3">a</i><i style="--i:4">l</i><i style="--i:5">w</i><i style="--i:6">a</i><i style="--i:7">v</i><i style="--i:8">e</i></div>
+</div>
+<script>
+  // antes de que cargue la app: si la apagaste en ajustes, no se muestra (no se mira el "reducir movimiento" del
+  // sistema: en muchas PCs viene apagado de fábrica y la animación no aparecía). Por las dudas, nunca queda más de 8 s.
+  try { var pf = JSON.parse(localStorage.getItem('pw-prefs') || '{}'); if (pf.intro === false) document.getElementById('intro').remove(); } catch (e) {}
+  setTimeout(function () { var i = document.getElementById('intro'); if (i) i.remove(); }, 8000);
+</script>
 <!-- íconos (trazo fino, estilo terminal) -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
