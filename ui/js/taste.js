@@ -230,6 +230,31 @@ export function recsLocal(n = 40) {
 
 // ---------- descubrir en YouTube Music (canciones que no tenés) ----------
 const CACHE_KEY = 'pw-discover';
+// aprender de lo que ya se recomendó: cada canción mostrada queda anotada (de dónde salió y cuándo); después se mira qué
+// hiciste con ella (♥ o escuchada entera = acierto; salteada o "no me interesa" = error). Con eso cada fuente
+// (canciones parecidas, por artista, por estilo, populares) pesa más o menos, y las que te gustaron sirven de semilla.
+const SHOWN_KEY = 'pw-disc-shown';
+function discOutcomes() {
+  const first = new Map();
+  for (const s of local.get(SHOWN_KEY, []) || []) if (s && s.v && !first.has(s.v)) first.set(s.v, s);
+  const res = new Map();
+  for (const e of events) {
+    if (!e.yt) continue;
+    const s = first.get(e.yt); if (!s || e.t < s.at) continue;
+    const d = e.k === 'like' ? 2 : e.k === 'nope' ? -2 : e.k === 'skip' ? -1 : e.k === 'play' ? 1 : 0;
+    if (d) res.set(e.yt, (res.get(e.yt) || 0) + d);
+  }
+  const bySrc = {}; let pos = 0, neg = 0;
+  for (const [v, sc] of res) {
+    for (const src of first.get(v).src || []) { const b = bySrc[src] || (bySrc[src] = { pos: 0, neg: 0 }); if (sc > 0) b.pos++; else if (sc < 0) b.neg++; }
+    if (sc > 0) pos++; else if (sc < 0) neg++;
+  }
+  return { res, bySrc, pos, neg };
+}
+// cuánto aciertan las recomendaciones (con al menos 5 escuchadas o salteadas)
+export function discStats() { const o = discOutcomes(); const n = o.pos + o.neg; return n >= 5 ? { rate: o.pos / n, n } : null; }
+// versiones que casi nunca se buscan (salvo que sean lo tuyo)
+const ODD = /\b(live|en vivo|ao vivo|karaoke|cover|8d|instrumental|acapella|a cappella|remake|tutorial|lyrics? video)\b/i;
 let discovering = null;
 export function cachedDiscover() { const c = local.get(CACHE_KEY, null); return c && Date.now() - c.at < 6 * 3600e3 ? c : null; }
 export async function recsOnline({ force = false, n = 40 } = {}) {
@@ -239,11 +264,22 @@ export async function recsOnline({ force = false, n = 40 } = {}) {
     const p = profile();
     const have = new Set(), haveTitle = new Set();
     for (const t of D.tracks) { if (t.ytId) have.add(t.ytId); haveTitle.add(titleKey(t)); }
-    const recent = new Set(events.filter((e) => Date.now() - e.t < 7 * DAY && e.yt).map((e) => e.yt));
-    // semillas: tus canciones con mejor puntaje propio que tengan id de YouTube (un poco al azar entre las mejores)
-    const seedPool = [...p.O].filter(([k, v]) => k.startsWith('yt:') && v > 0.2).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k]) => k.slice(3));
-    for (const t of D.tracks) if (t.ytId && seedPool.length < 10 && (p.O.get('id:' + t.id) || 0) > 0.2 && !seedPool.includes(t.ytId)) seedPool.push(t.ytId);
-    const seeds = seedPool.sort((a, b) => dayRand(a) - dayRand(b)).slice(0, 3);
+    // nuevas de verdad: nada que ya escuchaste alguna vez ni que esté en tus playlists
+    const heard = new Set(events.filter((e) => e.yt).map((e) => e.yt));
+    for (const pl of D.playlists) for (const id of pl.tracks || []) if (typeof id === 'string' && id.startsWith('yt_')) heard.add(id.slice(3));
+    const learn = discOutcomes();
+    const srcW = (src) => { const b = learn.bySrc[src]; return b ? 0.5 + (b.pos + 1) / (b.pos + b.neg + 2) : 1; };
+    // semillas: las que más te gustan ahora (con olvido gradual) y las recomendaciones que ya te gustaron; de artistas
+    // distintos, así no sale todo parecido
+    const artistOf = (v) => { const t = T('yt_' + v); if (t) return norm(mainArtist(t)); const e = events.find((x) => x.yt === v); return e ? norm(String(e.a || '').split(/,|&/)[0]) : v; };
+    const pool = [...p.O].filter(([k, v]) => k.startsWith('yt:') && v > 0.2).sort((a, b) => b[1] - a[1]).slice(0, 16).map(([k]) => k.slice(3));
+    for (const t of D.tracks) if (t.ytId && pool.length < 16 && (p.O.get('id:' + t.id) || 0) > 0.2 && !pool.includes(t.ytId)) pool.push(t.ytId);
+    const hits = [...learn.res].filter(([, sc]) => sc > 0).map(([v]) => v);
+    const seeds = [], seedArt = new Set();
+    for (const v of [...hits.sort((a, b) => dayRand(a) - dayRand(b)).slice(0, 2), ...pool.sort((a, b) => dayRand(a) - dayRand(b))]) {
+      const a = artistOf(v); if (seedArt.has(a) || seeds.includes(v)) continue;
+      seeds.push(v); seedArt.add(a); if (seeds.length >= 4) break;
+    }
     const artists = p.topArtists.slice(0, 3).map((a) => prettyArtist(a.name));
     // todavía sin canciones favoritas: buscar por los géneros/estilos que elegiste
     const genreQ = seeds.length < 2 ? [...p.topGenres, ...p.topTags].slice(0, 3).map((g) => g.name) : [];
@@ -251,7 +287,7 @@ export async function recsOnline({ force = false, n = 40 } = {}) {
     const take = (items, src, w) => (items || []).forEach((it, i) => {
       if (!it || !it.videoId || it.isVideo || /MUSIC_VIDEO_TYPE_UGC/.test(it.type || '') || isCompilation(it)) return;
       const c = cand.get(it.videoId) || { it, hits: 0, rank: 1, src: [] };
-      c.hits += w; c.rank = Math.min(c.rank, i / 50); c.src.push(src); cand.set(it.videoId, c);
+      c.hits += w * srcW(src); c.rank = Math.min(c.rank, i / 50); if (!c.src.includes(src)) c.src.push(src); cand.set(it.videoId, c);
     });
     const jobs = [
       ...seeds.map((v) => api.get('/api/ytm/radio/' + v).then((r) => take(r.tracks || r.items, 'radio', 1)).catch(() => {})),
@@ -268,17 +304,29 @@ export async function recsOnline({ force = false, n = 40 } = {}) {
       } catch {}
     }
     const scored = [];
+    const likesOdd = (t) => [...features(t).tags].some((x) => (p.A.get('t:' + x) || 0) > 0.15);
     for (const [vid, c] of cand) {
-      if (have.has(vid) || recent.has(vid) || seeds.includes(vid) || p.nope.has('yt:' + vid)) continue;
+      if (have.has(vid) || heard.has(vid) || seeds.includes(vid) || p.nope.has('yt:' + vid)) continue;
       const t = T('yt_' + vid) || remoteTrack(c.it);
       if (haveTitle.has(titleKey(t))) continue;          // ya la tenés (otra subida de la misma canción)
       const r = score(t, p);
-      const fin = r.s + 0.25 * Math.log1p(c.hits) + 0.2 * (1 - c.rank) + (dayRand(vid) - 0.5) * spread() + fresh('yt_' + vid);
-      scored.push({ t, final: fin, f: r.f, why: r.parts.artist > 0.1 ? reason(t, r) : c.src.includes('radio') ? 'parecida a lo que escuchás' : reason(t, r), it: c.it });
+      let fin = r.s + 0.25 * Math.log1p(c.hits) + 0.2 * (1 - c.rank) + (dayRand(vid) - 0.5) * spread() + fresh('yt_' + vid);
+      if (ODD.test(t.title || '') && !likesOdd(t)) fin -= 0.35;   // en vivo, karaoke, covers… (si no es lo tuyo)
+      const known = r.parts.artist + r.parts.feat > 0.15;
+      const why = r.parts.artist > 0.1 ? reason(t, r) : c.src.includes('radio') ? 'parecida a lo que escuchás' : reason(t, r);
+      scored.push({ t, final: fin, f: r.f, known, style: r.parts.tag + r.parts.genre, why, it: c.it, c });
     }
-    const best = pick(scored, n, 2);
+    // casi todo de lo que ya sabemos que te gusta, y un 30 % de artistas nuevos para vos con tu mismo estilo
+    const fresh30 = pick(scored.filter((x) => !x.known && x.style > 0.05), Math.round(n * 0.3), 1);
+    fresh30.forEach((x) => { x.why = 'artista nuevo para vos · ' + x.why.replace(/^para descubrir algo distinto$/, 'de tu estilo'); });
+    const rest = pick(scored.filter((x) => !fresh30.includes(x)), n - fresh30.length, 2);
+    const best = [...rest, ...fresh30].sort((a, b) => b.final - a.final);
     const out = { at: Date.now(), seeds, artists, items: best.map((x) => ({ ...x.it, why: x.why, score: Math.round(x.final * 100) / 100 })) };
     local.set(CACHE_KEY, out);
+    // anotar lo que se mostró, para aprender después qué te gustó
+    const shown = local.get(SHOWN_KEY, []) || [];
+    for (const x of best) shown.push({ v: x.it.videoId, src: x.c.src, at: out.at });
+    local.set(SHOWN_KEY, shown.slice(-2000));
     return out;
   })();
   try { return await discovering; } finally { discovering = null; }

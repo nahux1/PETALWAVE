@@ -8,7 +8,7 @@ import { playList, playNext, addQueue, radio, S as PS, current } from './player.
 import { openRadio } from './ytmui.js';
 import { isLiked, toggleLike } from './likes.js';
 import { sharePlaylist, importDialog } from './share.js';
-import { signal, recsLocal, recsOnline, cachedDiscover, profile, nope, recsMood, recsTime, moodOnline, MOODS, SLOTS, slotNow, reshuffle } from './taste.js';
+import { signal, recsLocal, recsOnline, cachedDiscover, profile, nope, recsMood, recsTime, moodOnline, MOODS, SLOTS, slotNow, reshuffle, discStats } from './taste.js';
 
 // ---------- recomendaciones (taste.js) ----------
 // se calculan al entrar a la vista o con "actualizar" (no en cada canción, para que la lista no salte)
@@ -251,7 +251,7 @@ function headerHtml(list) {
       const p = profile();
       const disc = view.type === 'disc';
       const cold = p.positives < 3 ? '<div class="sub rec-cold">todavía te conozco poco: escuchá canciones enteras, saltá las que no te gustan y tocá ♥ para que las recomendaciones mejoren</div>' : '';
-      const state = disc ? (REC.discLoading ? 'buscando canciones nuevas para vos…' : REC.discErr ? '<span style="color:var(--warn)">' + esc(REC.discErr) + '</span>' : REC.disc ? 'actualizado ' + ago(REC.disc.at) + ' · suenan online, sin descargar' : '') : '';
+      const state = disc ? (REC.discLoading ? 'buscando canciones nuevas para vos…' : REC.discErr ? '<span style="color:var(--warn)">' + esc(REC.discErr) + '</span>' : REC.disc ? 'actualizado ' + ago(REC.disc.at) + ' · suenan online, sin descargar' + (() => { const st = discStats(); return st ? ` · acierto ${Math.round(st.rate * 100)} % (de ${st.n} que escuchaste o salteaste)` : ''; })() : '') : '';
       const extra = `<button class="cb" data-h="recsnew">${icon('sync')} ${disc ? 'buscar nuevas' : 'otra mezcla'}</button>`;
       const line = tasteLine();
       return `<div class="ttlbar"><div><div class="sub">${disc ? 'descubrí · youtube music' : 'recomendadas · de tu biblioteca'}</div><h2>${disc ? 'Canciones nuevas para vos' : 'Para vos'}</h2>
