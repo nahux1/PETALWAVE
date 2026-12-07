@@ -732,6 +732,7 @@ static class AppWindow
                 await web.EnsureCoreWebView2Async(env);
                 var core = web.CoreWebView2;
                 coreRef = core;
+                AudioName.Start();   // en el mezclador de volumen de Windows: "Petalwave" con su logo (no "Microsoft Edge WebView2")
                 core.Settings.IsStatusBarEnabled = false;
                 core.Settings.IsZoomControlEnabled = false;
                 core.Settings.AreDevToolsEnabled = false;
@@ -882,5 +883,104 @@ static class BrowserFallback
         }
         catch { }
         return false;
+    }
+}
+
+
+// ---------- nombre en el mezclador de volumen de Windows ----------
+// El sonido sale de un proceso de WebView2 (msedgewebview2.exe), así que Windows lo mostraba como "Microsoft Edge WebView2".
+// Cada pocos segundos se buscan las fuentes de sonido de los procesos que cuelgan de este programa y se les pone
+// nombre e ícono propios (IAudioSessionControl::SetDisplayName / SetIconPath). Solo toca las de Petalwave.
+static class AudioName
+{
+    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorCo { }
+    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceEnumerator { [PreserveSig] int EnumAudioEndpoints(int flow, int mask, out IMMDeviceCollection c); [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice d); }
+    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceCollection { [PreserveSig] int GetCount(out int n); [PreserveSig] int Item(int i, out IMMDevice d); }
+    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDevice { [PreserveSig] int Activate(ref Guid iid, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
+    [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionManager2 { int N1(); int N2(); [PreserveSig] int GetSessionEnumerator(out IAudioSessionEnumerator e); }
+    [ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionEnumerator { [PreserveSig] int GetCount(out int n); [PreserveSig] int GetSession(int i, out IAudioSessionControl2 s); }
+    [ComImport, Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionControl2 {
+        [PreserveSig] int GetState(out int s);
+        [PreserveSig] int GetDisplayName([MarshalAs(UnmanagedType.LPWStr)] out string n);
+        [PreserveSig] int SetDisplayName([MarshalAs(UnmanagedType.LPWStr)] string n, ref Guid ctx);
+        [PreserveSig] int GetIconPath([MarshalAs(UnmanagedType.LPWStr)] out string p);
+        [PreserveSig] int SetIconPath([MarshalAs(UnmanagedType.LPWStr)] string p, ref Guid ctx);
+        [PreserveSig] int GetGroupingParam(out Guid g);
+        [PreserveSig] int SetGroupingParam(ref Guid g, ref Guid ctx);
+        int N1(); int N2();
+        [PreserveSig] int GetSessionIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string id);
+        [PreserveSig] int GetSessionInstanceIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string id);
+        [PreserveSig] int GetProcessId(out uint pid);
+    }
+    // procesos y sus padres (para saber si un proceso cuelga de este programa)
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct PROCESSENTRY32 { public int dwSize, cntUsage, th32ProcessID; public IntPtr th32DefaultHeapID; public int th32ModuleID, cntThreads, th32ParentProcessID, pcPriClassBase, dwFlags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szExeFile; }
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateToolhelp32Snapshot(int flags, int pid);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32FirstW(IntPtr h, ref PROCESSENTRY32 e);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32NextW(IntPtr h, ref PROCESSENTRY32 e);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+
+    static System.Threading.Timer timer;
+    static readonly HashSet<string> done = new HashSet<string>();
+    static string icon;
+
+    public static void Start()
+    {
+        if (timer != null) return;
+        icon = Application.ExecutablePath + ",0";
+        timer = new System.Threading.Timer(_ => { try { Tick(); } catch { } }, null, 2000, 5000);
+    }
+
+    static Dictionary<int, int> Parents()
+    {
+        var m = new Dictionary<int, int>();
+        IntPtr h = CreateToolhelp32Snapshot(2, 0);
+        if (h == IntPtr.Zero || h == new IntPtr(-1)) return m;
+        try
+        {
+            var e = new PROCESSENTRY32 { dwSize = Marshal.SizeOf(typeof(PROCESSENTRY32)) };
+            if (Process32FirstW(h, ref e)) do { m[e.th32ProcessID] = e.th32ParentProcessID; } while (Process32NextW(h, ref e));
+        }
+        finally { CloseHandle(h); }
+        return m;
+    }
+
+    static void Tick()
+    {
+        var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCo();
+        IMMDeviceCollection col;
+        if (en.EnumAudioEndpoints(0, 1, out col) != 0) return;   // todas las salidas activas (parlantes, auriculares…)
+        int me = Process.GetCurrentProcess().Id;
+        Dictionary<int, int> parents = null;
+        int nd; col.GetCount(out nd);
+        for (int d = 0; d < nd; d++)
+        {
+            IMMDevice dev; if (col.Item(d, out dev) != 0) continue;
+            var iid = typeof(IAudioSessionManager2).GUID; object o;
+            if (dev.Activate(ref iid, 23, IntPtr.Zero, out o) != 0) continue;
+            IAudioSessionEnumerator se; if (((IAudioSessionManager2)o).GetSessionEnumerator(out se) != 0) continue;
+            int n; se.GetCount(out n);
+            for (int i = 0; i < n; i++)
+            {
+                IAudioSessionControl2 c; if (se.GetSession(i, out c) != 0) continue;
+                string inst; c.GetSessionInstanceIdentifier(out inst);
+                if (inst == null || done.Contains(d + "|" + inst)) continue;
+                uint pid; c.GetProcessId(out pid);
+                if (pid == 0) continue;
+                if (parents == null) parents = Parents();
+                bool ours = false;
+                int p = (int)pid;
+                for (int k = 0; k < 10 && p > 4; k++) { if (p == me) { ours = true; break; } int up; if (!parents.TryGetValue(p, out up)) break; p = up; }
+                if (!ours) { done.Add(d + "|" + inst); continue; }
+                var g = Guid.Empty;
+                if (c.SetDisplayName(Launcher.Title, ref g) == 0) { c.SetIconPath(icon, ref g); done.Add(d + "|" + inst); }
+            }
+        }
     }
 }
