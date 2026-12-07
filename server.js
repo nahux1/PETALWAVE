@@ -18,7 +18,7 @@ const { YTM } = require('./src/ytm');
 const { Streamer } = require('./src/stream');
 const { Spotify } = require('./src/spotify');
 const { TikTok } = require('./src/tiktok');
-const { Discord } = require('./src/discord');
+const { Discord, PETALWAVE_APP_ID } = require('./src/discord');
 const { Remote, newToken } = require('./src/remote');
 const { GDrive } = require('./src/gdrive');
 const { Cast } = require('./src/cast');
@@ -121,7 +121,7 @@ const link = {
 const remote = new Remote({ port: +process.env.PW_REMOTE_PORT || 3738, mainPort: PORT, page: path.join(UI, 'remote.html'), broadcast, link });
 const lanWanted = () => !!((S.remote && S.remote.on && S.remote.token) || (S.link && S.link.on && S.link.key));
 if (lanWanted()) remote.start((S.remote && S.remote.on && S.remote.token) || '');
-if (S.discord && S.discordId) discord.configure(S.discordId);
+if (S.discord) discord.configure(S.discordId || PETALWAVE_APP_ID);   // la aplicación de Petalwave, salvo que pongas la tuya
 const spotify = new Spotify({ dataDir: DATA, port: PORT, ytm, broadcast });
 const tiktok = new TikTok({ dataDir: DATA, ytdlp: YTDLP });
 // cuenta de Petalwave (= tu cuenta de Google): playlists y ♥ guardados en tu Google Drive (ver src/gdrive.js)
@@ -414,7 +414,7 @@ async function route(req, res) {
     S.discord = b.enabled === true;
     if (typeof b.clientId === 'string') S.discordId = b.clientId.trim().slice(0, 24);
     settings.save();
-    discord.configure(S.discord ? S.discordId : '');
+    discord.configure(S.discord ? S.discordId || PETALWAVE_APP_ID : '');
     return U.json(res, 200, { ...discord.status(), enabled: S.discord });
   }
   if (p === '/api/presence' && M === 'POST') {

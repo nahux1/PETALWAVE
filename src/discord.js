@@ -4,6 +4,9 @@
 'use strict';
 const net = require('net');
 
+// la aplicación "Petalwave" en Discord (discord.com/developers): con esta, Discord muestra "Escuchando Petalwave" con
+// el logo sin que cada uno tenga que crear la suya. El número no es secreto. Quien quiera puede usar la propia.
+const PETALWAVE_APP_ID = '1579531834335690842';
 const PIPE = (n) => (process.platform === 'win32' ? `\\\\?\\pipe\\discord-ipc-${n}` : `${process.env.XDG_RUNTIME_DIR || process.env.TMPDIR || '/tmp'}/discord-ipc-${n}`);
 
 class Discord {
@@ -100,4 +103,4 @@ class Discord {
   }
 }
 
-module.exports = { Discord };
+module.exports = { Discord, PETALWAVE_APP_ID };
