@@ -1,6 +1,6 @@
 // reproductor: cola, historial, repetir/aleatorio, reanudación, estadísticas, Media Session y UI de "now playing"
 import { $, $$, bus, P, api, toast, fmtTime, coverUrl, host, clamp, volGain } from './core.js';
-import { onListen } from './taste.js';
+import { onListen, smartOrder, adaptQueue } from './taste.js';
 import { engine } from './audio.js';
 import { D, T, trackLabel } from './data.js';
 import { themeForTrack } from './theme.js';
@@ -67,6 +67,8 @@ function endSession(completed) {
   const meta = t && (t.remote || t.linked) ? { title: t.title, artist: t.artist, albumArtist: t.albumArtist, album: t.album, genre: t.genre, year: t.year, duration: t.duration, video: !!(t.video || t.isVideo) } : undefined;
   api.post('/api/stats/play', { id: s.id, seconds: Math.round(s.sec), duration: t ? t.duration : 0, completed, meta }).catch(() => {});
   onListen(t, s.sec, completed);   // gustos: escuchada entera, a medias o saltada (taste.js)
+  // con aleatorio, la cola se adapta a lo que venís escuchando y salteando (las próximas, de a poco)
+  if (S.shuffle && P.get('adaptQueue') !== false) { const q = adaptQueue(S.queue, S.qi); if (q) { S.queue = q; bus.emit('queue'); persist(); } }
   if (t && (completed || s.sec >= Math.min(30, (t.duration || 60) * 0.5))) D.plays[s.id] = (D.plays[s.id] || 0) + 1;
 }
 
@@ -141,8 +143,7 @@ export function playList(ids, index = 0, { shuffle, startAt = 0 } = {}) {
   if (S.shuffle) {
     S.orig = ids.slice();
     const first = S.queue.splice(i, 1)[0];
-    shuffleArr(S.queue);
-    S.queue.unshift(first);
+    S.queue = [first, ...mix(S.queue, first)];   // aleatorio inteligente (taste.js)
     i = 0;
   }
   renderModes();
@@ -209,7 +210,7 @@ export function next({ auto = false, fade = 0, dj = null } = {}) {
         if (P.get('autoRecs') !== false) { bus.emit('ended-queue'); return; }
         toast('fin de la cola', { ms: 1400 }); return;
       }
-      if (S.shuffle) { const cur = S.queue[S.qi]; shuffleArr(S.queue); if (S.queue[0] === cur && S.queue.length > 1) S.queue.push(S.queue.shift()); }
+      if (S.shuffle) { const cur = S.queue[S.qi]; S.queue = mix(S.queue, cur); if (S.queue[0] === cur && S.queue.length > 1) S.queue.push(S.queue.shift()); }
       i = 0;
     } else { endSession(true); bus.emit('ended-queue'); return; }
   }
@@ -247,8 +248,7 @@ export function toggleShuffle() {
   const cur = S.queue[S.qi];
   if (S.shuffle) {
     S.orig = S.queue.slice();
-    const rest = S.queue.slice(S.qi + 1);
-    shuffleArr(rest);
+    const rest = mix(S.queue.slice(S.qi + 1), cur);
     S.queue = [...S.queue.slice(0, S.qi + 1), ...rest];
   } else if (S.orig) {
     S.queue = S.orig.filter((id) => T(id));
@@ -266,6 +266,8 @@ export async function radio(seed) {
   playList([t.id, ...j.ids], 0, { shuffle: false });
   toast('radio de «' + t.title + '»', { sub: `${j.ids.length} canciones parecidas de tu biblioteca` });
 }
+// aleatorio: inteligente (taste.js) salvo que lo apagues en ajustes
+const mix = (list, cur) => (P.get('adaptQueue') === false ? shuffleArr(list.slice()) : smartOrder(list, cur));
 function shuffleArr(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
 // ---------- temporizador para dormir (con fundido suave al final) ----------

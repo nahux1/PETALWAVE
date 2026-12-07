@@ -3,8 +3,33 @@ import { $, bus, api, esc, fmtLong, coverUrl, icon } from './core.js';
 import { D, T, loadAuto } from './data.js';
 import { playList, radio } from './player.js';
 import { go } from './library.js';
+import { musicDNA } from './taste.js';
 
 let range = 'month';
+// 🧬 tu ADN musical: el perfil que usan las recomendaciones, el aleatorio inteligente y el DJ (taste.js musicDNA)
+function dnaHtml() {
+  let d; try { d = musicDNA(); } catch { return ''; }
+  if (!d.plays) return '';
+  const bar = (v) => `<i class="dna-bar"><b style="width:${Math.round(Math.max(0.04, Math.min(1, v)) * 100)}%"></b></i>`;
+  const peak = d.hours.indexOf(Math.max(...d.hours)), hmax = Math.max(...d.hours) || 1;
+  const part = peak < 6 ? 'de madrugada' : peak < 12 ? 'a la mañana' : peak < 19 ? 'a la tarde' : 'a la noche';
+  const en = d.energy == null ? '' : d.energy > 0.66 ? 'intensa' : d.energy > 0.4 ? 'media' : 'tranquila';
+  const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+  return `<div class="h3" style="margin-top:22px">🧬 tu ADN musical</div>
+    <div class="m">lo que Petalwave aprendió de lo que escuchás entero y lo que salteás · lo usan las recomendaciones, el aleatorio y el DJ</div>
+    <div class="dna">
+      <div class="dna-c"><div class="dna-h">estilos</div>${d.styles.map((x) => `<div class="dna-r"><span>${esc(x.name)}</span>${bar(x.v)}</div>`).join('') || '<div class="m">todavía no hay datos</div>'}</div>
+      <div class="dna-c"><div class="dna-h">artistas</div>${d.artists.map((x) => `<div class="dna-r"><span data-raw>${esc(x.name)}</span>${bar(x.v)}</div>`).join('') || '<div class="m">todavía no hay datos</div>'}</div>
+      <div class="dna-c"><div class="dna-h">tu sonido</div>
+        <div class="dna-k"><b>${d.bpm ? Math.round(d.bpm) + ' BPM' : '—'}</b><span>ritmo habitual</span></div>
+        <div class="dna-k"><b>${en || '—'}</b><span>energía${d.energy != null ? ' (' + Math.round(d.energy * 100) + ' %)' : ''}</span></div>
+        <div class="dna-k"><b>${d.dur ? mmss(d.dur) : '—'}</b><span>duración que preferís</span></div>
+        <div class="dna-k"><b>${Math.round((1 - d.skipRate) * 100)} %</b><span>de lo que empezás lo escuchás entero</span></div>
+        ${d.discovery ? `<div class="dna-k"><b>${Math.round(d.discovery.rate * 100)} %</b><span>acierto de «descubrí»</span></div>` : ''}</div>
+      <div class="dna-c"><div class="dna-h">cuándo escuchás · más ${part}</div><div class="dna-hours">${d.hours.map((n, h) => `<i title="${h} h: ${n}" style="height:${Math.max(4, (n / hmax) * 100)}%"></i>`).join('')}</div><div class="dna-hl"><span>0 h</span><span>12 h</span><span>23 h</span></div>
+        <div class="dna-h" style="margin-top:10px">las que repetís</div>${d.repeats.map((x) => `<div class="dna-r"><span>${esc(x.title || '')}</span><em>×${x.n}</em></div>`).join('') || '<div class="m">todavía ninguna</div>'}</div>
+    </div>`;
+}
 export async function renderStats() {
   const box = $('#statsBody');
   box.innerHTML = '<div class="empty">calculando…</div>';
@@ -33,6 +58,7 @@ export async function renderStats() {
       <div><div class="h3">artistas favoritos</div>${s.topArtists.map((x, i) => topRow(i, coverUrl(x.cover, 't'), x.name, `${x.plays} reproducciones · ${fmtLong(x.seconds)}`, `data-a="${esc(x.name)}"`)).join('') || '<div class="m">—</div>'}</div>
       <div><div class="h3">álbumes más escuchados</div>${s.topAlbums.map((x, i) => topRow(i, coverUrl(x.cover, 't'), x.name, `${x.artist} · ${x.plays} reproducciones`, `data-al="${esc(x.name)}" data-ar="${esc(x.artist)}"`)).join('') || '<div class="m">tus archivos no tienen etiqueta de álbum</div>'}</div>
     </div>
+    ${dnaHtml()}
     <div class="h3" style="margin-top:22px">❀ hecho para vos</div>
     <div class="m">mixes armados con tu propia biblioteca e historial (sin internet)</div>
     <div class="grid" style="margin-top:8px">${D.auto.map((a, i) => { const c = (a.tracks.map(T).find((t) => t && (t.hasCover || t.video)) || {}).id; return `<div class="card" data-auto="${i}"><div class="cimg">❀${c ? `<img loading="lazy" src="${coverUrl(c)}" onerror="this.classList.add('x')">` : ''}<button class="cplay" data-ap="${i}">${icon('play')}</button></div><div class="cn">${esc(a.name)}</div><div class="cs">${esc(a.desc)} · ${a.tracks.length}</div></div>`; }).join('') || '<div class="m">aparecen cuando escuches algunas canciones</div>'}</div>`;

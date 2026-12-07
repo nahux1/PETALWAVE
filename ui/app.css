@@ -1321,3 +1321,13 @@ body.karaoke .fright .ln.past{opacity:.25}
 .harrows .ha:hover{background:var(--ac);color:var(--deep);transform:scale(1.08)}
 .harrows .ha:active{transform:scale(.94)}
 @media (pointer:coarse){.harrows .ha{display:none}}
+/* ---------- tu ADN musical (estadísticas) ---------- */
+.dna{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:8px}
+.dna-c{border:1px solid var(--bd);border-radius:var(--r);padding:12px;background:color-mix(in srgb,var(--deep) 40%,transparent);min-width:0}
+.dna-h{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);margin-bottom:8px}
+.dna-r{display:grid;grid-template-columns:minmax(0,1fr) 90px;align-items:center;gap:8px;padding:3px 0;font-size:13px}
+.dna-r span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dna-r em{font-style:normal;color:var(--ac);text-align:right}
+.dna-bar{display:block;height:6px;border-radius:3px;background:var(--hl2);overflow:hidden}.dna-bar b{display:block;height:100%;background:linear-gradient(90deg,var(--ac),var(--ac2))}
+.dna-k{display:flex;align-items:baseline;gap:8px;padding:4px 0}.dna-k b{font-size:17px;color:var(--fg);min-width:78px}.dna-k span{color:var(--dim);font-size:12px}
+.dna-hours{display:flex;align-items:flex-end;gap:2px;height:56px}.dna-hours i{flex:1;background:linear-gradient(180deg,var(--ac),var(--ac3,var(--ac2)));border-radius:2px 2px 0 0;opacity:.85}
+.dna-hl{display:flex;justify-content:space-between;color:var(--dim);font-size:10px;margin-top:3px}

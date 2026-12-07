@@ -1,5 +1,12 @@
 # petalwave — registro de cambios
 
+## 2.26.4 — Descubrí que aprende, aleatorio inteligente, cola adaptable y ADN musical
+- **Descubrí** (`taste.js` `recsOnline`): anota lo mostrado (`pw-disc-shown`: video, fuentes, fecha) y mide el resultado con las señales posteriores (♥/escuchada = acierto, salteada/"no me interesa" = error); cada fuente pesa `0,5 + (aciertos+1)/(total+2)`; los aciertos entran como semillas. Semillas de artistas distintos (4), solo canciones nunca escuchadas ni en tus playlists, 30 % de artistas nuevos con afinidad de estilo, −0,35 a en vivo/karaoke/cover/8D salvo afinidad. `discStats()` → porcentaje de acierto en Descubrí.
+- **Aleatorio inteligente** (`smartOrder`): puntaje base = 0,7·afinidad − 1,3·recencia (exp, 8 h) + azar; armado codicioso que castiga el mismo artista (−0,9 / −0,4), el mismo estilo (−0,25) y suma una desconocida cada 6. Opción `adaptQueue`.
+- **Cola adaptable** (`adaptQueue`): con 2+ salteadas en las últimas 6, reordena las próximas 12 por energía (análisis del DJ) y estilo/artista de lo escuchado vs. salteado.
+- **ADN musical** (`musicDNA()` + estadísticas): estilos, artistas, BPM y energía medianos, duración preferida, horas, repetidas, % escuchado entero.
+- Android 1.21.3.
+
 ## 2.26.3 — animación de entrada
 - `index.html` `#intro` + `ui/app.css` (entre `<!--intro-->` y `/*intro*/`): pétalos, centro, estambres, onda (stroke-dashoffset) y nombre; `hideIntro()` en `app.js` la desvanece al terminar el arranque (mínimo 1,6 s, máximo 8 s). Opción `intro` (ajustes → apariencia); no depende de `prefers-reduced-motion`.
 - Windows (`build/Launcher.cs`): la ventana se abre enseguida con la animación (`NavigateToString`, armada desde las marcas) mientras el servidor arranca en otro hilo; después carga la app con `?intro=done` (último cuadro quieto → se desvanece).

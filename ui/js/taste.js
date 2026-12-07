@@ -73,8 +73,8 @@ export function onListen(t, sec, completed) {
   if (!t || !(sec > 0)) return;
   const d = t.duration || 0;
   const r = d ? sec / d : 0;
-  if (completed || r >= 0.5 || sec >= 60) signal('play', t, { s: Math.round(sec), d: Math.round(d) });
-  else if (sec < 30) signal('skip', t, { s: Math.round(sec), d: Math.round(d) });
+  if (completed || r >= 0.5 || sec >= 60) { signal('play', t, { s: Math.round(sec), d: Math.round(d) }); noteListen(t, true); }
+  else if (sec < 30) { signal('skip', t, { s: Math.round(sec), d: Math.round(d) }); noteListen(t, false); }
 }
 
 function weightOf(e) {
@@ -443,4 +443,99 @@ export function forgetListens() {
   pending = pending.filter((e) => e.k !== 'play' && e.k !== 'skip');
   prof = null;
   bus.emit('taste');
+}
+
+// ---------- Smart Shuffle (aleatorio inteligente) ----------
+// En vez de puro azar: prioriza tus favoritas, baja lo que sonó hace poco (anti-repetición: cuanto más reciente, menos
+// chance), no repite el mismo artista seguido, alterna estilos y cada tanto mete una que todavía no escuchaste.
+const djEnergy = () => { try { return JSON.parse(localStorage.getItem('pw-dj') || '{}') || {}; } catch { return {}; } };
+const styleOf = (f) => f.tags[0] || f.genre || '';
+export function smartOrder(ids, prevId) {
+  const p = profile(), now = Date.now(), liked = new Set((D.playlists.find((x) => x.id === 'liked') || { tracks: [] }).tracks);
+  const items = ids.map((id) => {
+    const t = T(id); const k = t ? keyOf(t) : id; const f = t ? features(t) : { main: '', tags: [], genre: '' };
+    const last = p.lastPlay.get(k) || 0;
+    const fav = (p.O.get(k) || 0) + (liked.has(id) ? 0.5 : 0);
+    const recent = last ? Math.exp(-(now - last) / (8 * 3600e3)) : 0;     // 1 si sonó recién, ~0 después de un día
+    return { id, artist: f.main || '?', style: styleOf(f), base: 0.7 * fav - 1.3 * recent + Math.random() * 0.9, unknown: !last && fav <= 0 };
+  });
+  const out = [];
+  let a1 = prevId && T(prevId) ? features(T(prevId)).main : '', a2 = '', st = prevId && T(prevId) ? styleOf(features(T(prevId))) : '';
+  const left = new Set(items.map((_, i) => i));
+  while (left.size) {
+    const step = out.length;
+    let best = -1, bestV = -Infinity;
+    for (const i of left) {
+      const x = items[i];
+      let v = x.base;
+      if (x.artist === a1) v -= 0.9; else if (x.artist === a2) v -= 0.4;   // no el mismo artista seguido
+      if (x.style && x.style === st) v -= 0.25;                            // alternar estilos
+      if (step % 6 === 5 && x.unknown) v += 0.8;                            // cada tanto, una que no escuchaste
+      if (v > bestV) { bestV = v; best = i; }
+    }
+    const x = items[best];
+    left.delete(best); out.push(x.id);
+    a2 = a1; a1 = x.artist; st = x.style;
+  }
+  return out;
+}
+
+// ---------- cola que se adapta (Adaptive Queue) ----------
+// Mientras escuchás con aleatorio, se miran las últimas canciones: si salteás las tranquilas y escuchás enteras las más
+// intensas (o al revés, o un estilo/artista), las próximas de la cola se reordenan de a poco hacia eso.
+const session = [];   // { artist, style, energy, ok }
+export function noteListen(t, ok) {
+  if (!t) return;
+  const f = features(t), e = djEnergy()[t.id];
+  session.push({ artist: f.main, style: styleOf(f), energy: e && e.e != null ? e.e : null, ok });
+  if (session.length > 12) session.shift();
+}
+// devuelve la cola con las próximas `win` canciones reordenadas (o null si no hay motivo para cambiar)
+export function adaptQueue(queue, qi, win = 12) {
+  const recent = session.slice(-6);
+  if (recent.length < 3 || recent.filter((x) => !x.ok).length < 2) return null;   // hace falta ver que salteás
+  const okE = recent.filter((x) => x.ok && x.energy != null).map((x) => x.energy), badE = recent.filter((x) => !x.ok && x.energy != null).map((x) => x.energy);
+  const avg = (a) => a.reduce((s, v) => s + v, 0) / a.length;
+  const want = okE.length ? avg(okE) : badE.length ? 1 - avg(badE) : null;   // energía que viene gustando
+  const style = new Map(), art = new Map();
+  for (const x of recent) { const d = x.ok ? 1 : -1; if (x.style) style.set(x.style, (style.get(x.style) || 0) + d); if (x.artist) art.set(x.artist, (art.get(x.artist) || 0) + d); }
+  const en = djEnergy();
+  const nextIds = queue.slice(qi + 1, qi + 1 + win);
+  if (nextIds.length < 3) return null;
+  const sc = nextIds.map((id, i) => {
+    const t = T(id); if (!t) return { id, v: -i * 0.01 };
+    const f = features(t), e = en[id];
+    let v = -i * 0.04;                                            // el orden de antes cuenta un poco
+    if (want != null && e && e.e != null) v -= Math.abs(e.e - want) * 1.5;
+    v += 0.3 * (style.get(styleOf(f)) || 0) + 0.25 * (art.get(f.main) || 0);
+    return { id, v };
+  });
+  const sorted = sc.slice().sort((a, b) => b.v - a.v).map((x) => x.id);
+  if (sorted.every((id, i) => id === nextIds[i])) return null;
+  return [...queue.slice(0, qi + 1), ...sorted, ...queue.slice(qi + 1 + win)];
+}
+
+// ---------- Tu ADN musical (Music DNA) ----------
+// Un resumen de tu perfil con lo que Petalwave ya sabe: estilos, artistas, ritmo (BPM) y energía de lo que escuchás
+// entero, duración que preferís, a qué hora escuchás y qué repetís. Todo en tu equipo.
+export function musicDNA() {
+  const p = profile(), dj = djEnergy();
+  const plays = events.filter((e) => e.k === 'play');
+  const median = (a) => { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
+  const ids = plays.map((e) => (e.yt ? 'yt_' + e.yt : e.id));
+  const bpm = median(ids.map((id) => dj[id] && dj[id].b).filter((v) => v > 40));
+  const energy = median(ids.map((id) => dj[id] && dj[id].e).filter((v) => v != null));
+  const dur = median(plays.map((e) => e.d).filter((v) => v > 30 && v < 1200));
+  const hours = new Array(24).fill(0);
+  for (const e of plays) hours[new Date(e.t).getHours()]++;
+  const rep = new Map();
+  for (const e of plays) { const k = e.yt ? 'yt_' + e.yt : e.id; const x = rep.get(k) || { id: k, title: e.ti, artist: e.a, n: 0 }; x.n++; rep.set(k, x); }
+  const repeats = [...rep.values()].filter((x) => x.n >= 2).sort((a, b) => b.n - a.n).slice(0, 5);
+  const skips = events.filter((e) => e.k === 'skip').length;
+  return {
+    plays: plays.length, skipRate: plays.length + skips ? skips / (plays.length + skips) : 0,
+    styles: [...p.topTags, ...p.topGenres].slice(0, 6).map((x) => ({ name: x.name, v: x.v })),
+    artists: p.topArtists.slice(0, 6).map((x) => ({ name: prettyArtist(x.name), v: x.v })),
+    bpm, energy, dur, hours, repeats, discovery: discStats(),
+  };
 }
