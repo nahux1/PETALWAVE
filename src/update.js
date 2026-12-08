@@ -106,7 +106,12 @@ class Updater {
     const latest = String(m.version || '').replace(/^v/, '');
     if (!latest) throw new Error('latest.json sin versión');
     const ok = (u) => { try { const x = new URL(u); return (x.protocol === 'https:' && ALLOWED_HOSTS.test(x.hostname)) || (x.protocol === 'file:' && !!process.env.PW_UPDATE_MANIFEST); } catch { return false; } };
-    const upd = m.update && ok(m.update.url) ? m.update : null;
+    // Linux: m.linux = { appimage: {url,size,sha256}, tar: {url,size,sha256} }. Solo el AppImage se actualiza solo
+    // (si Petalwave corre desde un AppImage); con el .tar.gz se ofrece bajar el paquete nuevo
+    const lin = process.platform === 'linux', L = (m.linux && typeof m.linux === 'object') ? m.linux : {};
+    const src = lin ? (process.env.APPIMAGE ? L.appimage : null) : m.update;
+    const upd = src && ok(src.url) ? src : null;
+    if (lin) m = { ...m, full: L.tar || L.appimage || null };
     this.last = {
       current: this.current, latest, hasUpdate: cmpVer(latest, this.current) > 0,
       canAuto: !!(upd && /^[a-f0-9]{64}$/.test(upd.sha256 || '')), size: upd ? upd.size : 0, url: upd ? upd.url : null, sha256: upd && /^[a-f0-9]{64}$/.test(upd.sha256 || '') ? upd.sha256 : null,
@@ -125,7 +130,8 @@ class Updater {
   // baja, verifica y prepara; devuelve cuando el script de instalación ya está esperando a que se cierre la app
   async apply() {
     if (this.busy) throw new Error('ya se está actualizando');
-    if (process.platform !== 'win32') throw new Error('la actualización automática es solo para Windows');
+    if (process.platform === 'linux') return this.applyAppImage();
+    if (process.platform !== 'win32') throw new Error('la actualización automática es solo para Windows y Linux');
     this.busy = true;
     try {
       // la consulta de hace un rato alcanza (cada consulta cuenta para el límite de GitHub)
@@ -179,6 +185,44 @@ class Updater {
       spawn(path.join(sys, 'wscript.exe'), ['//B', '//Nologo', vbs], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
       this.emit('ready', { version: v });
       return { ok: true, version: v };
+    } catch (e) {
+      this.emit('error', { error: e.message });
+      throw e;
+    } finally { this.busy = false; }
+  }
+
+  // Linux (AppImage): se baja el AppImage nuevo al lado del actual, se verifica y se reemplaza el archivo
+  // (Linux deja reemplazar un programa abierto). Al cerrar, la ventana abre el nuevo (marca data/update/reabrir).
+  async applyAppImage() {
+    const cur = process.env.APPIMAGE;
+    if (!cur || !fs.existsSync(cur)) throw new Error('la actualización automática funciona con el AppImage: bajá la versión nueva desde GitHub');
+    this.busy = true;
+    try {
+      const info = this.last && Date.now() - this.lastAt < 10 * 60e3 ? this.last : await this.check(true);
+      if (!info.hasUpdate) throw new Error('ya tenés la última versión (' + info.current + ')');
+      if (!info.url || !/^[a-f0-9]{64}$/.test(info.sha256 || '')) throw new Error('esta versión no trae actualización automática para Linux: bajala desde GitHub');
+      fs.mkdirSync(this.dir, { recursive: true });
+      const tmp = cur + '.nuevo';
+      try { fs.unlinkSync(tmp); } catch {}
+      let lastPct = -1;
+      const onProgress = (g, t) => { const pct = t ? Math.floor((g / t) * 100) : 0; if (pct !== lastPct) { lastPct = pct; this.emit('downloading', { pct, got: g, total: t }); } };
+      this.emit('downloading', { pct: 0 });
+      let r = null;
+      for (let i = 0; i < 3 && !r; i++) {
+        try { r = await get(info.url, { file: tmp, onProgress }); if (info.size && r.size !== info.size) r = null; }
+        catch (e) { if (i === 2) throw e; }
+        if (!r) await new Promise((w) => setTimeout(w, 2000 * (i + 1)));
+      }
+      if (!r) throw new Error('la descarga quedó incompleta, probá de nuevo');
+      const h = await new Promise((ok, bad) => { const s = crypto.createHash('sha256'); fs.createReadStream(tmp).on('data', (c) => s.update(c)).on('end', () => ok(s.digest('hex'))).on('error', bad); });
+      if (h !== info.sha256) { try { fs.unlinkSync(tmp); } catch {} throw new Error('el AppImage descargado no coincide con el publicado (verificación SHA-256): no se instaló nada'); }
+      this.emit('extracting');
+      fs.chmodSync(tmp, 0o755);
+      try { fs.copyFileSync(cur, path.join(this.dir, 'anterior.AppImage')); } catch {}
+      fs.renameSync(tmp, cur);
+      fs.writeFileSync(path.join(this.dir, 'reabrir'), cur);
+      this.emit('ready', { version: info.latest });
+      return { ok: true, version: info.latest };
     } catch (e) {
       this.emit('error', { error: e.message });
       throw e;

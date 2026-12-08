@@ -25,17 +25,21 @@ const { Cast } = require('./src/cast');
 
 const PORT = +process.env.PORT || 3737;
 const ROOT = __dirname;
-const DATA = path.join(ROOT, 'data');
-const OUT = path.join(ROOT, 'descargas');
+// HOME: donde se guarda todo lo tuyo. En Windows es la misma carpeta de la app (como siempre);
+// en Linux la app vive en un lugar de solo lectura (AppImage) y el lanzador pasa PW_HOME=~/.local/share/petalwave
+const HOME = process.env.PW_HOME ? path.resolve(process.env.PW_HOME) : ROOT;
+const DATA = path.join(HOME, 'data');
+const OUT = HOME === ROOT ? path.join(ROOT, 'descargas') : (U.xdgDir('MUSIC', 'Música') ? path.join(U.xdgDir('MUSIC', 'Música'), 'Petalwave') : path.join(HOME, 'descargas'));
 const UI = path.join(ROOT, 'ui');
 fs.mkdirSync(DATA, { recursive: true });
 fs.mkdirSync(OUT, { recursive: true });
+if (HOME !== ROOT) U.prepareHomeBin(ROOT, HOME);   // yt-dlp propio en HOME/bin, así se puede actualizar solo
 
-const YTDLP = U.findBin('yt-dlp', ROOT);
-const FFMPEG = U.findBin('ffmpeg', ROOT);
-const FFPROBE = U.findBin('ffprobe', ROOT) || (FFMPEG && fs.existsSync(path.join(path.dirname(FFMPEG), U.IS_WIN ? 'ffprobe.exe' : 'ffprobe')) ? path.join(path.dirname(FFMPEG), U.IS_WIN ? 'ffprobe.exe' : 'ffprobe') : null);
-const COOKIES_TXT = path.join(ROOT, 'cookies.txt');
-const SYNC_ARCHIVE = path.join(ROOT, 'sync-archive.txt');
+const YTDLP = U.findBin('yt-dlp', ROOT, HOME);
+const FFMPEG = U.findBin('ffmpeg', ROOT, HOME);
+const FFPROBE = U.findBin('ffprobe', ROOT, HOME) || (FFMPEG && fs.existsSync(path.join(path.dirname(FFMPEG), U.IS_WIN ? 'ffprobe.exe' : 'ffprobe')) ? path.join(path.dirname(FFMPEG), U.IS_WIN ? 'ffprobe.exe' : 'ffprobe') : null);
+const COOKIES_TXT = path.join(HOME, 'cookies.txt');
+const SYNC_ARCHIVE = path.join(HOME, 'sync-archive.txt');
 
 // ---------- eventos en vivo (una sola conexión SSE para toda la interfaz) ----------
 const clients = new Set();
@@ -52,6 +56,7 @@ if (!Array.isArray(S.folders) || !S.folders.length) S.folders = [OUT];
 if (!S.downloadDir) S.downloadDir = OUT;
 // videos (mp4): por defecto a la carpeta Descargas de Windows, así se encuentran fácil (ajustes → descargas)
 function windowsDownloads() {
+  if (!U.IS_WIN) return U.xdgDir('DOWNLOAD', 'Descargas') || U.xdgDir('DOWNLOAD', 'Downloads');
   try {
     const out = require('child_process').execFileSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Shell Folders', '/v', '{374DE290-123F-4565-9164-39C4925E467B}'], { encoding: 'utf8', windowsHide: true });
     const m = /REG_SZ\s+(.+)/.exec(out); if (m && fs.existsSync(m[1].trim())) return m[1].trim();
@@ -81,13 +86,13 @@ const downloads = new Downloads({
   },
   onCookieExpired: () => { cookieExpired = true; broadcast('cookies', { has: fs.existsSync(COOKIES_TXT), expired: true }); },
 });
-const sync = new Sync({ root: ROOT, ytdlp: YTDLP, cookiesTxt: COOKIES_TXT, downloads, library, broadcast });
+const sync = new Sync({ root: HOME, ytdlp: YTDLP, cookiesTxt: COOKIES_TXT, downloads, library, broadcast });
 const stats = new Stats({ dataDir: DATA, library });
 const ytm = new YTM({ root: ROOT, cookiesTxt: COOKIES_TXT });
 const streamer = new Streamer({ ytdlp: YTDLP, cookiesTxt: COOKIES_TXT, dataDir: DATA });
 if (S.offlineMaxMB) streamer.setMax(S.offlineMaxMB);
 // yt-dlp al día solo (una vez por día, o enseguida si YouTube empieza a fallar) + aviso en la interfaz
-const ytdlpUp = new YtdlpUpdater({ root: ROOT, dataDir: DATA, ytdlp: YTDLP, broadcast });
+const ytdlpUp = new YtdlpUpdater({ root: ROOT, home: HOME, dataDir: DATA, ytdlp: YTDLP, broadcast });
 streamer.health = new YtHealth({ broadcast, onBad: () => ytdlpUp.nudge() });
 ytdlpUp.start();
 const discord = new Discord();
@@ -132,7 +137,7 @@ const callbackPage = (ok, msg, what = 'Spotify', color = '#1db954') => `<!doctyp
 <div style="font-size:42px">${ok ? '❀' : '✖'}</div><h2 style="color:${ok ? color : '#f08a8f'}">${ok ? what + ' conectado' : 'no se pudo conectar'}</h2>
 <p>${msg}</p><p style="color:#9a8a8b">ya podés cerrar esta pestaña y volver a petalwave.</p></div></body>`;
 const lyrics = new Lyrics({ dataDir: DATA, library, ffprobe: FFPROBE, settings: getSettings, ytm });
-const updater = new Updater({ root: ROOT, dataDir: DATA, broadcast });
+const updater = new Updater({ root: ROOT, home: HOME, dataDir: DATA, broadcast });
 const cast = new Cast({ dataDir: DATA, broadcast });   // radios y podcasts
 
 // marca cada resultado de YouTube Music con la canción local si ya la tenés (por ID de YouTube o por artista + título)
@@ -248,7 +253,7 @@ async function thumbOf(src, key, size) {
 // fondos: imágenes (gif animado incluido) y videos en loop (mp4 / webm)
 const WP_EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'video/mp4': 'mp4', 'video/webm': 'webm' };
 const WP_VIDEO = new Set(['mp4', 'webm']);
-const findWallpaper = () => Object.values(WP_EXT).map((e) => path.join(ROOT, 'wallpaper.' + e)).find((f) => fs.existsSync(f));
+const findWallpaper = () => Object.values(WP_EXT).map((e) => path.join(HOME, 'wallpaper.' + e)).find((f) => fs.existsSync(f));
 
 // ---------- playlists ----------
 // ids válidos: canciones locales o canciones online de YouTube Music (yt_<videoId>)
@@ -825,8 +830,8 @@ async function route(req, res) {
     const max = WP_VIDEO.has(ext) ? 300e6 : 30e6;
     const buf = await U.readRaw(req, max);
     if (!buf) return U.json(res, 413, { error: `Archivo muy grande (máx ${max / 1e6} MB)` });
-    for (const e of Object.values(WP_EXT)) { const f = path.join(ROOT, 'wallpaper.' + e); if (fs.existsSync(f)) fs.unlinkSync(f); }
-    fs.writeFileSync(path.join(ROOT, 'wallpaper.' + ext), buf);
+    for (const e of Object.values(WP_EXT)) { const f = path.join(HOME, 'wallpaper.' + e); if (fs.existsSync(f)) fs.unlinkSync(f); }
+    fs.writeFileSync(path.join(HOME, 'wallpaper.' + ext), buf);
     return U.json(res, 200, { ok: true });
   }
   if (p === '/api/wallpaper' && M === 'DELETE') { const wp = findWallpaper(); if (wp) fs.unlinkSync(wp); return U.json(res, 200, { ok: true }); }

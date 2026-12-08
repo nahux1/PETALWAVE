@@ -1,5 +1,13 @@
 # petalwave — registro de cambios
 
+## 2.27.0 — Petalwave para Linux
+- **Ventana de Linux con Electron** (`desktop/main.js`): arranca `server.js` con el propio Electron como Node (`ELECTRON_RUN_AS_NODE`), animación de entrada, vigía del servidor, una sola instancia, mini reproductor (pastilla/tarjeta, posiciones y arrastre), pantalla completa, bandeja, notificaciones, elegir carpeta, inicio de sesión en YouTube (cookies → `/api/cookies`) y me gusta de TikTok (`tiktok-preload.js` inyecta `ui/tiktok-page.js`). Corre por X11/XWayland para poder ubicar el mini reproductor. Puente `window.pwHost` (`preload.js`) con el mismo idioma de mensajes que WebView2; `core.js` y `tiktok-page.js` aceptan cualquiera de los dos.
+- **Datos fuera de la app** (`PW_HOME`): `data/`, `cookies.txt`, `sync*.txt`, `sync.json` y el fondo van a `~/.local/share/petalwave`; música a `xdg-user-dir MUSIC`/Petalwave, videos a `xdg-user-dir DOWNLOAD`. En Windows no cambia nada (HOME = carpeta de la app).
+- `util.js`: `findBin` mira primero `HOME/bin`; `prepareHomeBin` copia yt-dlp (y ffmpeg/ffprobe si no son ejecutables) a `HOME/bin`; `killTree` en Linux mata primero los hijos (`pkill -P`); `privatize` usa `chmod 600/700`. `ytm.js` busca `python3`. Papelera con `gio trash` / `kioclient`. yt-dlp se actualiza solo con `yt-dlp_linux`.
+- **Actualizaciones en Linux** (`update.js`): `latest.json` trae `linux: { tar, appimage }`; el AppImage (cuando exista) se reemplaza solo y la ventana abre el nuevo al cerrar (`data/update/reabrir`); con el .tar.gz se ofrece bajar el paquete.
+- **Paquete**: `desktop/prepare.js` arma `release/linux-app` (código + yt-dlp_linux + ffmpeg/ffprobe estáticos de BtbN, verificados con SHA-256), `electron-builder --linux dir` y `pack-tar.js` arma el `.tar.gz` con permisos de Linux y `instalar.sh` (entrada en el menú, sin sudo). `npm run dist:linux` en `desktop/`.
+- Textos de la interfaz que decían Windows (bandeja, notificaciones, papelera, firewall para vincular el celular) se adaptan en Linux.
+
 ## 2.26.5 — sonidos y Guardadas
 - **Sonido de entrada** (`index.html` `<script id="inSnd">` dentro de `#intro`): Web Audio, bajo + 4 notas + brillo con eco; opción `introSound`. Windows (`Launcher.cs`) y Android (`MainActivity.kt`) sacan el script de la página de la animación si `settings.json` tiene `"introSound": false`.
 - **Sonido ambiental** (`ui/js/ambient.js`): acordes largos, aire filtrado y notas sueltas con eco; arranca 6 s después de que para la música, se apaga con fundido al reproducir y suspende el AudioContext. Opciones `ambient`, `ambientVol` (bajo/medio/alto).

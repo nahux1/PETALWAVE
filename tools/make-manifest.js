@@ -24,7 +24,14 @@ if (apkVersion) {
   const a = info(name);
   m.android = { version: apkVersion, url: base + name, size: a.size, sha256: a.sha256 };
 }
+// Linux: release/linux/Petalwave-linux-x86_64.tar.gz (y el AppImage, cuando exista)
+for (const [k, name] of [['tar', 'Petalwave-linux-x86_64.tar.gz'], ['appimage', 'Petalwave-linux-x86_64.AppImage']]) {
+  const f = path.join(rel, 'linux', name);
+  if (!fs.existsSync(f)) continue;
+  const b = fs.readFileSync(f);
+  (m.linux = m.linux || {})[k] = { url: base + name, size: b.length, sha256: crypto.createHash('sha256').update(b).digest('hex') };
+}
 // link para donar (botón "apoyar Petalwave" de la app): tools/support.json { "url": "https://..." }
 try { const s = JSON.parse(fs.readFileSync(path.join(__dirname, 'support.json'), 'utf8')); if (s.url) m.support = s.url; if (Array.isArray(s.links)) m.supportLinks = s.links; } catch {}
 fs.writeFileSync(path.join(rel, 'latest.json'), JSON.stringify(m, null, 2));
-console.log('latest.json', v, '·', (u.size / 1048576).toFixed(1), 'MB', m.android ? '· android ' + m.android.version : '');
+console.log('latest.json', v, '·', (u.size / 1048576).toFixed(1), 'MB', m.android ? '· android ' + m.android.version : '', m.linux ? '· linux ' + Object.keys(m.linux).join('+') : '');

@@ -141,7 +141,9 @@ export async function showLinkQr() {
     html: `<div class="qrbox">${svg}</div>
       <p class="m">En el celular: Petalwave → <b>ajustes → vincular PC y celular → vincular</b> y escaneá este código. Los dos tienen que estar en la misma WiFi.</p>
       <p class="m">El celular va a ver tus ${st.tracks} canciones (suenan por la WiFi, o las bajás), y las playlists y los ♥ se juntan solos. No puede borrar nada de la PC.</p>
-      <p class="m">Si el celular no encuentra la PC: en la carpeta de Petalwave, doble clic en <b>permitir-control-remoto.bat</b> (deja pasar al celular por el firewall de Windows, solo en tu red).</p>
+      ${window.pwHost && window.pwHost.electron
+        ? '<p class="m">Si el celular no encuentra la PC: dejá pasar el puerto <b>3738</b> en el firewall (por ejemplo <code>sudo ufw allow from 192.168.0.0/16 to any port 3738 proto tcp</code>, o en firewalld: <code>sudo firewall-cmd --add-port=3738/tcp --permanent</code>).</p>'
+        : '<p class="m">Si el celular no encuentra la PC: en la carpeta de Petalwave, doble clic en <b>permitir-control-remoto.bat</b> (deja pasar al celular por el firewall de Windows, solo en tu red).</p>'}
       <details><summary class="m">código de texto</summary><textarea class="qrcode-txt" readonly rows="3">${esc(code)}</textarea></details>`,
     actions: [{ label: 'cambiar la clave', fn: async () => { await api.post('/api/link/config', { on: true, regen: true }); toast('clave nueva: el celular tiene que escanear de nuevo'); bindLinkSettings(); return true; } }, { label: 'listo', primary: true, value: true }],
   });

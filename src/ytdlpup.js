@@ -16,8 +16,11 @@ const REPO = 'yt-dlp/yt-dlp';
 const DAY = 24 * 3600e3;
 
 class YtdlpUpdater {
-  constructor({ root, dataDir, ytdlp, broadcast }) {
-    this.bin = ytdlp && path.resolve(ytdlp).toLowerCase() === path.join(root, 'bin', 'yt-dlp.exe').toLowerCase() ? ytdlp : null;
+  constructor({ root, home, dataDir, ytdlp, broadcast }) {
+    // Windows: bin\yt-dlp.exe de la app. Linux: HOME/bin/yt-dlp (la copia propia; la del AppImage es de solo lectura)
+    const own = process.platform === 'win32' ? path.join(root, 'bin', 'yt-dlp.exe') : path.join(home || root, 'bin', 'yt-dlp');
+    this.bin = ytdlp && path.resolve(ytdlp).toLowerCase() === own.toLowerCase() ? ytdlp : null;
+    this.asset = process.platform === 'win32' ? 'yt-dlp.exe' : process.arch === 'arm64' ? 'yt-dlp_linux_aarch64' : 'yt-dlp_linux';
     this.stateFile = path.join(dataDir, 'ytdlp-update.json');
     this.broadcast = broadcast || (() => {});
     this.busy = null;
@@ -71,11 +74,12 @@ class YtdlpUpdater {
       if (!force && cur && cmpVer(tag, cur) <= 0) { this.state.lastError = ''; this.save(); return { updated: false, current: cur, latest: tag }; }
       const base = `https://github.com/${REPO}/releases/download/${tag}/`;
       const sums = String(await get(base + 'SHA2-256SUMS', { accept: 'text/plain, */*' }));
-      const m = sums.split(/\r?\n/).map((l) => l.trim().split(/\s+/)).find((p) => p[1] === 'yt-dlp.exe' || p[1] === '*yt-dlp.exe');
-      if (!m || !/^[a-f0-9]{64}$/i.test(m[0])) throw new Error('SHA2-256SUMS sin yt-dlp.exe');
+      const m = sums.split(/\r?\n/).map((l) => l.trim().split(/\s+/)).find((p) => p[1] === this.asset || p[1] === '*' + this.asset);
+      if (!m || !/^[a-f0-9]{64}$/i.test(m[0])) throw new Error('SHA2-256SUMS sin ' + this.asset);
       const tmp = this.bin + '.nuevo';
       try { fs.unlinkSync(tmp); } catch {}
-      await get(base + 'yt-dlp.exe', { file: tmp });
+      await get(base + this.asset, { file: tmp });
+      if (process.platform !== 'win32') fs.chmodSync(tmp, 0o755);
       const got = crypto.createHash('sha256').update(fs.readFileSync(tmp)).digest('hex');
       if (got.toLowerCase() !== m[0].toLowerCase()) { try { fs.unlinkSync(tmp); } catch {} throw new Error('el yt-dlp bajado no coincide con su SHA-256'); }
       const nv = this.version(tmp);

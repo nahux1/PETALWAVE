@@ -259,7 +259,7 @@ export function setDest(p) {
 export function setDeps(s) {
   const t = (ok, n) => `<span style="color:${ok ? 'var(--ok)' : 'var(--err)'}">●</span> ${n}`;
   $('#tDeps').innerHTML = t(s.ytdlp, 'yt-dlp') + ' ' + t(s.ffmpeg, 'ffmpeg');
-  if (!s.ytdlp) log('[!] yt-dlp no encontrado. Ejecutá instalar.bat', 'er');
+  if (!s.ytdlp) log(host.linux ? '[!] yt-dlp no encontrado. Volvé a bajar Petalwave para Linux desde GitHub' : '[!] yt-dlp no encontrado. Ejecutá instalar.bat', 'er');
   if (!s.ffmpeg) log('[!] ffmpeg no encontrado: no se puede convertir audio ni leer metadatos.', 'wa');
   setCookies(!!s.cookiesTxt, !!s.cookieExpired);
   setDest(s.out);

@@ -281,7 +281,12 @@ class Library {
       const ps = `Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($env:PW_FILE, 'OnlyErrorDialogs', 'SendToRecycleBin')`;
       const r = await run('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], { env: { ...process.env, PW_FILE: t.path }, timeout: 30000 });
       if (fs.existsSync(t.path)) throw new Error('No se pudo mover a la papelera. ' + r.err.trim());
-    } else throw new Error('Solo disponible en Windows');
+    } else {
+      // Linux: papelera del escritorio (gio en GNOME/Cinnamon/XFCE, kioclient en KDE)
+      let r = await run('gio', ['trash', '--', t.path], { timeout: 30000 });
+      if (fs.existsSync(t.path)) r = await run('kioclient', ['move', t.path, 'trash:/'], { timeout: 30000 });
+      if (fs.existsSync(t.path)) throw new Error('No se pudo mover a la papelera. ' + String(r.err || '').trim());
+    }
     this.tracks.delete(id);
     try { fs.unlinkSync(this.coverPath(id)); } catch {}
     this.store.data.tracks = this.list();

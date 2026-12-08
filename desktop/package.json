@@ -1,0 +1,61 @@
+{
+  "name": "petalwave",
+  "productName": "Petalwave",
+  "version": "2.27.0",
+  "description": "Reproductor y descargador de música",
+  "author": "Petalwave",
+  "homepage": "https://github.com/nahux1/PETALWAVE",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:linux": "node prepare.js && electron-builder --linux dir --x64 && node pack-tar.js"
+  },
+  "build": {
+    "appId": "com.petalwave.app",
+    "productName": "Petalwave",
+    "executableName": "petalwave",
+    "artifactName": "Petalwave-linux-x86_64.${ext}",
+    "directories": {
+      "output": "../release/linux",
+      "buildResources": "res"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "tiktok-preload.js",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../release/linux-app",
+        "to": "petalwave"
+      }
+    ],
+    "asar": true,
+    "linux": {
+      "category": "AudioVideo",
+      "icon": "res/icon.png",
+      "synopsis": "Reproductor y descargador de música",
+      "description": "Tu música, YouTube Music sin anuncios, descargas, letras, estadísticas y modo sin internet.",
+      "executableArgs": [],
+      "desktop": {
+        "entry": {
+          "Name": "Petalwave",
+          "Comment": "Reproductor de música",
+          "Categories": "AudioVideo;Audio;Player;",
+          "StartupWMClass": "petalwave"
+        }
+      }
+    },
+    "appImage": {
+      "artifactName": "Petalwave-linux-x86_64.AppImage"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "desktopName": "petalwave.desktop"
+}

@@ -16,6 +16,7 @@ const body = (`${notes}
 | 💻 **Windows** (lo más fácil) | **[Instalar-Petalwave.exe](${D}Instalar-Petalwave.exe)**: lo abrís, tocás *Instalar* y listo |
 | 💻 Windows sin instalador | [petalwave-windows.zip](${D}petalwave-windows.zip): extraer y abrir \`petalwave.exe\` |
 | 📱 **Android** | **[Petalwave-android.apk](${D}Petalwave-android.apk)**: abrir en el celular e instalar |
+| 🐧 **Linux** (x86_64) | **[Petalwave-linux-x86_64.tar.gz](${D}Petalwave-linux-x86_64.tar.gz)**: extraer, abrir la carpeta y ejecutar \`./instalar.sh\` (queda en el menú) o \`./petalwave\` |
 
 ¿Ya la tenés? Se actualiza sola desde la app con el botón **⬆**.
 Si Windows dice *"Windows protegió su PC"*: **Más información → Ejecutar de todas formas** (es nueva y no tiene firma paga).

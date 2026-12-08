@@ -513,7 +513,7 @@ export async function newPlaylist(chosen = []) {
 }
 async function trash(chosen) {
   const list = chosen.map(T).filter(Boolean);
-  const ok = await confirm2('Enviar a la papelera', `${list.length === 1 ? `«${esc(list[0].title)}»` : list.length + ' canciones'} va${list.length > 1 ? 'n' : ''} a la <b>papelera de reciclaje</b> de Windows. Se puede recuperar desde ahí.`, 'enviar a la papelera', true);
+  const ok = await confirm2('Enviar a la papelera', `${list.length === 1 ? `«${esc(list[0].title)}»` : list.length + ' canciones'} va${list.length > 1 ? 'n' : ''} a la <b>papelera de reciclaje</b>${window.pwHost && window.pwHost.electron ? '' : ' de Windows'}. Se puede recuperar desde ahí.`, 'enviar a la papelera', true);
   if (!ok) return;
   let n = 0;
   for (const t of list) {

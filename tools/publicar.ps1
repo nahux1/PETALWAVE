@@ -10,6 +10,8 @@ Set-Location $root
 $v = (Get-Content version.json -Raw | ConvertFrom-Json).version
 $notes = "tools\notes\$v.md"
 $files = @('release\petalwave-windows.zip', 'release\petalwave-update.zip', 'release\latest.json', "release\Petalwave-android-$Apk.apk", 'release\Instalar-Petalwave.exe')
+# Linux (desktop\: npm run dist:linux): se sube si está armado
+foreach ($l in 'release\linux\Petalwave-linux-x86_64.tar.gz', 'release\linux\Petalwave-linux-x86_64.AppImage') { if (Test-Path $l) { $files += $l } }
 foreach ($f in @($notes) + $files) { if (-not (Test-Path $f)) { throw "falta $f" } }
 if ((Get-Content release\latest.json -Raw | ConvertFrom-Json).version -ne $v) { throw 'latest.json no es de esta versión: corré make-manifest' }
 Copy-Item "release\Petalwave-android-$Apk.apk" release\Petalwave-android.apk -Force

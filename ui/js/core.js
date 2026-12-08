@@ -148,7 +148,8 @@ export const P = {
 };
 
 // ---------- puente con la ventana nativa (WebView2) ----------
-const wv = window.chrome && window.chrome.webview;
+// WebView2 (petalwave.exe en Windows) o Electron (Linux): el mismo idioma de mensajes
+const wv = (window.chrome && window.chrome.webview) || window.pwHost;
 const pending = new Map();
 let reqN = 0;
 const nat = window.PetalwaveNative;   // app de Android
@@ -170,6 +171,8 @@ if (wv) wv.addEventListener('message', (e) => hostMsg(e.data));
 window.__pwHost = hostMsg;   // Android manda los mensajes por acá
 export const host = {
   native: !!wv,
+  electron: !!(window.pwHost && window.pwHost.electron),   // ventana de Linux
+  linux: /linux/i.test(navigator.userAgent) && !nat,
   // iniciar sesión con Google: ventana de petalwave.exe (WebView2) o de la app de Android
   canLogin: !!wv || !!(nat && nat.login),
   // me gusta de TikTok con tu cuenta: ventana de TikTok de petalwave.exe o de la app de Android

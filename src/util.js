@@ -8,9 +8,10 @@ const { spawn, execSync } = require('child_process');
 const IS_WIN = process.platform === 'win32';
 
 // ---------- localizar binarios (yt-dlp, ffmpeg, ffprobe) ----------
-function findBin(name, root) {
+function findBin(name, root, home) {
   const exe = IS_WIN ? name + '.exe' : name;
   const candidates = [
+    ...(home && home !== root ? [path.join(home, 'bin', exe)] : []),   // Linux: copia propia que se puede actualizar
     path.join(root, 'bin', exe),
     path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WinGet', 'Links', exe),
   ];
@@ -32,6 +33,34 @@ function findBin(name, root) {
     }
   } catch {}
   return null;
+}
+
+// Linux: carpetas del usuario (Música, Descargas) según xdg-user-dir, que respeta el idioma del sistema
+function xdgDir(kind, fallback) {
+  if (IS_WIN) return null;
+  try {
+    const p = require('child_process').execFileSync('xdg-user-dir', [kind], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    if (p && p !== require('os').homedir() && fs.existsSync(p)) return p;
+  } catch {}
+  for (const n of [fallback, kind === 'MUSIC' ? 'Music' : 'Downloads']) { const d = path.join(require('os').homedir(), n); if (fs.existsSync(d)) return d; }
+  return null;
+}
+// Linux: el yt-dlp que viene con la app (solo lectura dentro del AppImage) se copia a HOME/bin la primera vez,
+// así el actualizador de yt-dlp puede reemplazarlo sin tocar la app
+// (ffmpeg y ffprobe también: un paquete armado desde Windows no conserva el permiso de ejecución)
+function prepareHomeBin(root, home) {
+  if (IS_WIN) return;
+  for (const name of ['yt-dlp', 'ffmpeg', 'ffprobe']) {
+    const src = path.join(root, 'bin', name), dst = path.join(home, 'bin', name);
+    try {
+      if (!fs.existsSync(src)) continue;
+      if (name !== 'yt-dlp') { try { fs.accessSync(src, fs.constants.X_OK); continue; } catch {} }   // ya se puede ejecutar: no hace falta copia
+      // yt-dlp: solo la primera vez (después se actualiza solo); ffmpeg: cuando cambia el que trae la app
+      if (fs.existsSync(dst) && (name === 'yt-dlp' || fs.statSync(dst).size === fs.statSync(src).size)) continue;
+      fs.mkdirSync(path.dirname(dst), { recursive: true });
+      fs.copyFileSync(src, dst + '.tmp'); fs.chmodSync(dst + '.tmp', 0o755); fs.renameSync(dst + '.tmp', dst);
+    } catch (e) { console.error('no pude preparar', name, 'en', dst, e.message); }
+  }
 }
 
 // yt-dlp necesita un motor de JavaScript para YouTube: se le pasa el mismo Node que corre petalwave
@@ -108,7 +137,11 @@ function run(bin, args, { timeout = 60000, env } = {}) {
 function killTree(proc) {
   if (!proc || proc.exitCode !== null) return;
   if (IS_WIN) spawn('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { windowsHide: true });
-  else proc.kill('SIGTERM');
+  else {
+    // primero los hijos (ffmpeg que lanzó yt-dlp), después el proceso
+    try { require('child_process').spawnSync('pkill', ['-TERM', '-P', String(proc.pid)], { timeout: 3000 }); } catch {}
+    try { proc.kill('SIGTERM'); } catch {}
+  }
 }
 
 // ---------- texto ----------
@@ -140,7 +173,8 @@ const MIME = {
 // En una carpeta se aplica solo a la carpeta (sin /T): Windows se lo hereda a los archivos de adentro.
 // Al final se comprueba que petalwave siga pudiendo leer y escribir; si no, se restablecen los permisos normales.
 function privatize(target, dir = false, probe = null) {
-  if (!IS_WIN || !process.env.USERNAME || !fs.existsSync(target)) return;
+  if (!IS_WIN) { try { if (fs.existsSync(target)) fs.chmodSync(target, dir ? 0o700 : 0o600); } catch {} return; }   // Linux: solo tu usuario
+  if (!process.env.USERNAME || !fs.existsSync(target)) return;
   const { spawnSync } = require('child_process');
   const icacls = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'icacls.exe');
   const who = (process.env.USERDOMAIN ? process.env.USERDOMAIN + '\\' : '') + process.env.USERNAME;
@@ -216,6 +250,6 @@ function openInExplorer(target, select) {
 }
 
 module.exports = {
-  IS_WIN, findBin, sha, json, readBody, readRaw, Limiter, run, killTree, normalize,
+  IS_WIN, findBin, xdgDir, prepareHomeBin, sha, json, readBody, readRaw, Limiter, run, killTree, normalize,
   AUDIO_EXT, VIDEO_EXT, MIME, serveRange, privatize, YT_JS, JsonStore, openInExplorer,
 };

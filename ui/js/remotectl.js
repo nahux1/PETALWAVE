@@ -62,7 +62,7 @@ export async function showRemoteQr() {
     title: '📱 control remoto',
     html: `<div class="qrbox">${svg}</div>
       <p class="m">Escaneá el código con la cámara del celular (tiene que estar en la misma WiFi que esta PC). Se abre una página para manejar Petalwave: play, siguiente, volumen, ♥ y la cola. Guardala en la pantalla de inicio para tenerla a mano.</p>
-      <p class="m">Si Windows pregunta por el firewall, permití el acceso en <b>redes privadas</b>.</p>
+      <p class="m">${window.pwHost && window.pwHost.electron ? 'Si el celular no conecta, dejá pasar el puerto <b>3738</b> en el firewall de tu red.' : 'Si Windows pregunta por el firewall, permití el acceso en <b>redes privadas</b>.'}</p>
       ${s.urls.length > 1 ? `<p class="m">Otras direcciones de esta PC: ${s.urls.slice(1).map(esc).join(' · ')}</p>` : ''}`,
     actions: [{ label: 'cambiar la clave', fn: async () => { await setRemote(true, true); toast('clave nueva: los celulares que ya estaban tienen que escanear de nuevo'); return true; } }, { label: 'listo', primary: true, value: true }],
   });

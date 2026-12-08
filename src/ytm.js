@@ -6,6 +6,12 @@ const path = require('path');
 const { spawn, execSync } = require('child_process');
 
 function findPython(root) {
+  if (process.platform !== 'win32') {
+    // Linux: el Python del sistema (CachyOS, Ubuntu, Fedora… lo traen instalado); hace falta 3.9 o más nuevo
+    for (const c of [path.join(root || '', 'runtime', 'python', 'bin', 'python3'), '/usr/bin/python3', '/usr/local/bin/python3']) if (fs.existsSync(c)) return c;
+    try { const p = execSync('command -v python3', { shell: '/bin/sh', stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); if (p) return p; } catch {}
+    return null;
+  }
   const cands = [
     path.join(root || '', 'runtime', 'python', 'python.exe'),   // versión portable (zip de GitHub)
     path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python312', 'python.exe'),

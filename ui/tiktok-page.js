@@ -7,7 +7,7 @@
   if (window.__pwtt) return;
   window.__pwtt = 1;
   // el canal con Petalwave se guarda ahora, antes de que la página de TikTok toque window.chrome o JSON
-  var WV = window.chrome && window.chrome.webview, AND = window.PetalwaveTikTok, STR = JSON.stringify, PARSE = JSON.parse;
+  var WV = (window.chrome && window.chrome.webview) || window.pwHost, AND = window.PetalwaveTikTok, STR = JSON.stringify, PARSE = JSON.parse;
   var post = function (o) {
     try {
       var s = STR(o);
