@@ -176,7 +176,10 @@ function lookup(m) {
 // ¿lo que suena acá es esa canción? (start() cambia la online por el archivo si la tenés en la biblioteca)
 const isCur = (yt) => { const c = player.current(); return !!c && (c.id === 'yt_' + yt || c.ytId === yt); };
 // la canción ya cargó lo suficiente como para poder adelantarla
-const loaded = () => !!(engine.active && engine.active.el && engine.active.el.readyState >= 1 && isFinite(engine.active.el.duration));
+// (en Android suena el reproductor nativo: cargó cuando el servicio ya avisó la duración y no está esperando datos)
+const loaded = () => (engine.native
+  ? !!(engine.track && engine._metaFor === engine.track.id && engine.st && !engine.st.buffering)
+  : !!(engine.active && engine.active.el && engine.active.el.readyState >= 1 && isFinite(engine.active.el.duration)));
 let last = null;        // último aviso del anfitrión: { m, yt, at }
 let following = 0;      // para que una búsqueda vieja no pise un aviso nuevo
 let syncT = 0;

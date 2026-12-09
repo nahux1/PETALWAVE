@@ -1,5 +1,11 @@
 # petalwave — registro de cambios
 
+## 2.27.3 — Juntos en Android (1.21.5)
+- **Android 1.21.5**: trae todo lo de 2.27.1 y 2.27.2 (Juntos sigue al anfitrión con archivos de su PC, comandos, pedidos con aprobación, links en /pedir, chat que se mueve).
+- `ui/js/party.js` `loaded()`: con el reproductor nativo de Android (`engine.native`) no hay `<audio>`; cuenta como cargada cuando el servicio avisó la duración (`_metaFor`) y no está esperando datos. Antes el invitado en Android nunca se sincronizaba (pausa, posición).
+- Primer APK armado en Linux (JDK 17 Temurin, SDK 34, Python 3.12 de python-build-standalone para Chaquopy).
+- Windows y Linux: solo ese cambio.
+
 ## 2.27.2 — Juntos: comandos, pedidos con aprobación, links y chat que se mueve
 - **Comandos** (`ui/js/party.js` `CMDS`/`parseCmd`): `/pedir|/pido|/p`, `/saltar|/siguiente`, `/anterior`, `/pausa`, `/play|/seguir`, `/ayuda` (y botón **?** en el encabezado). Comando desconocido → aviso local.
 - **Pedidos con aprobación**: el invitado manda `{t:'req', q}` (canciones, igual que antes, así lo entienden versiones viejas) o `{t:'cmd', c}`; el anfitrión los junta en `party.pending` (`ask`), con ✓/✕ en `#partyReqs` (`decide`). Opción `partyAuto` ("aceptar los pedidos sin preguntar"; al marcarla acepta los que esperaban). Sin repetidos, máximo 5 por invitado y 20 en total.
