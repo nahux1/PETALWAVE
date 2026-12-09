@@ -131,7 +131,8 @@ async function onPeer(id, peer, m) {
   if (party.role === 'host') {
     if (m.t === 'join') { peer.name = String(m.name || peer.name).slice(0, 24); party.members.set(id, peer.name); broadcastMembers(); renderPanel(); }
     if (m.t === 'chat') chat(peer.name, m.text, true);
-    if (m.t === 'req') request(peer.name, String(m.q || '').slice(0, 120));
+    if (m.t === 'req') ask(peer.name, { kind: 'song', q: String(m.q || '').slice(0, 120).trim() });
+    if (m.t === 'cmd') ask(peer.name, { kind: String(m.c || '') });
     return;
   }
   if (m.t === 'welcome') { party.members = new Map(m.members.map((n, i) => [i, n])); party.chat = (m.chat || []).slice(-30); renderPanel(); }
@@ -234,16 +235,99 @@ function sysMsg(text, share) {
 function notifyChat(who, text) { if (!$('#party') || $('#party').classList.contains('min')) toast('💬 ' + who, { sub: text, ms: 3000 }); }
 
 // pedidos: el anfitrión busca en YouTube Music y la pone después de la actual
+// links: YouTube y YouTube Music (watch?v=, youtu.be/, shorts/, live/, embed/); devuelve el videoId o null
+function ytLink(q) {
+  if (!/^(https?:\/\/)?([\w-]+\.)?(youtube\.com|youtu\.be|youtube-nocookie\.com)\//i.test(q)) return null;
+  const m = /(?:youtu\.be\/|[?&]v=|\/(?:shorts|live|embed)\/)([A-Za-z0-9_-]{11})/.exec(q);
+  return m ? m[1] : null;
+}
+const isUrl = (q) => /^(https?:\/\/|www\.)\S+$/i.test(q);
+// el invitado manda el link corto (los de compartir traen parámetros largos y el pedido se corta en 120 letras)
+const shortReq = (q) => { const id = ytLink(q); return id ? 'https://youtu.be/' + id : q; };
+
 async function request(who, q) {
+  q = String(q || '').trim();
   if (!q) return;
   try {
-    const j = await api.get('/api/ytm/search?filter=songs&q=' + encodeURIComponent(q));
-    const it = (j.items || []).find((x) => x.videoId);
-    if (!it) { sysMsg(`${who} pidió «${q}», pero no la encontré`, true); return; }
+    let it = null;
+    const id = ytLink(q);
+    if (id) {
+      const j = await api.get('/api/ytm/songs?ids=' + id);
+      it = (j.tracks || j.items || []).find((x) => x.videoId === id && x.title && x.available !== false) || null;
+      if (!it) { sysMsg(`${who} pidió un link de YouTube, pero ese video no existe o no se puede escuchar`, true); return; }
+    } else if (isUrl(q)) {
+      sysMsg(`${who} pidió un link que no es de YouTube: se puede pedir con un link de YouTube o YouTube Music, o con el nombre de la canción`, true); return;
+    } else {
+      const j = await api.get('/api/ytm/search?filter=songs&q=' + encodeURIComponent(q));
+      it = (j.items || []).find((x) => x.videoId);
+      if (!it) { sysMsg(`${who} pidió «${q}», pero no la encontré`, true); return; }
+    }
     const t = T('yt_' + it.videoId) || remoteTrack(it);
     player.playNext([t.id]);
     sysMsg(`${who} pidió «${t.title}» — ${t.artist}: suena después de esta`, true);
   } catch { sysMsg(`${who} pidió «${q}» (no pude buscarla)`, true); }
+}
+
+// ---------- comandos ----------
+// lo que se puede escribir en el chat (/ayuda muestra la lista). El anfitrión los hace al instante;
+// los de los invitados le llegan como pedidos y él decide si los acepta (o los acepta todos solos, si lo eligió)
+const CMDS = [
+  { re: /^\/(pedir|pido|p)\s+(.+)/i, kind: 'song', help: '/pedir canción o link — la pone después de la que suena' },
+  { re: /^\/(saltar|siguiente|skip|next)$/i, kind: 'skip', help: '/saltar — pasa a la siguiente' },
+  { re: /^\/(anterior|prev|volver)$/i, kind: 'prev', help: '/anterior — vuelve a la anterior' },
+  { re: /^\/(pausa|pausar|pause)$/i, kind: 'pause', help: '/pausa — pausa la música' },
+  { re: /^\/(play|seguir|reanudar|dale)$/i, kind: 'play', help: '/play — la música sigue' },
+  { re: /^\/(ayuda|comandos|help|\?)$/i, kind: 'help', help: '/ayuda — muestra esta lista' },
+];
+const CMD_TXT = { skip: 'saltar la canción', prev: 'volver a la anterior', pause: 'pausar la música', play: 'que la música siga' };
+const KINDS = ['song', 'skip', 'prev', 'pause', 'play'];
+function parseCmd(text) {
+  for (const c of CMDS) { const m = c.re.exec(text); if (m) return { kind: c.kind, q: c.kind === 'song' ? m[2].trim() : '' }; }
+  return /^\/\S/.test(text) ? { kind: 'unknown' } : null;
+}
+const label = (c) => (c.kind === 'song' ? `«${c.q}»` : CMD_TXT[c.kind]);
+function showHelp() {
+  const host = party.role === 'host';
+  sysMsg('comandos: ' + CMDS.map((c) => c.help).join(' · ') + (host ? '' : ' · los pedidos los acepta el anfitrión'));
+}
+
+// el anfitrión hace el comando (suyo, o de un invitado que aceptó)
+async function runCmd(who, c) {
+  if (c.kind === 'song') return request(who, c.q);
+  if (c.kind === 'skip') player.next();
+  else if (c.kind === 'prev') player.prev();
+  else if (c.kind === 'pause') { if (!engine.paused) await player.toggle(); }
+  else if (c.kind === 'play') { if (engine.paused) await player.toggle(); }
+  else return;
+  sysMsg(`${who}: ${CMD_TXT[c.kind]} ✓`, true);
+}
+
+// pedidos de los invitados: esperan a que el anfitrión los acepte o no
+let reqN = 0;
+function ask(who, c) {
+  if (!party || party.role !== 'host' || !KINDS.includes(c.kind) || (c.kind === 'song' && !c.q)) return;
+  if (P.get('partyAuto') === true) return runCmd(who, c);
+  const list = party.pending || (party.pending = []);
+  if (list.some((p) => p.who === who && p.c.kind === c.kind && p.c.q === c.q)) return;   // ya lo pidió
+  if (list.length >= 20 || list.filter((p) => p.who === who).length >= 5) return;      // que nadie llene la lista
+  list.push({ id: ++reqN, who, c });
+  sysMsg(`${who} pide ${label(c)}: esperando al anfitrión`, true);
+  renderReqs();
+  const el = $('#party'); if (!el || el.classList.contains('min')) toast('👥 ' + who + ' pide ' + label(c), { sub: 'aceptalo o no en el chat de la sala', ms: 4000 });
+}
+function decide(id, ok) {
+  if (!party || !party.pending) return;
+  const i = party.pending.findIndex((p) => p.id === id); if (i < 0) return;
+  const [p] = party.pending.splice(i, 1);
+  renderReqs();
+  if (ok) runCmd(p.who, p.c);
+  else sysMsg(`el anfitrión no aceptó lo que pidió ${p.who}: ${label(p.c)}`, true);
+}
+function renderReqs() {
+  const box = $('#partyReqs'); if (!box || !party) return;
+  const list = party.pending || [];
+  box.innerHTML = list.map((p) => `<div class="preq"><span><b>${esc(p.who)}</b> pide ${esc(label(p.c))}</span><button class="ico ok" data-ok="${p.id}" title="aceptar">✓</button><button class="ico no" data-no="${p.id}" title="no aceptar">✕</button></div>`).join('');
+  box.hidden = !list.length;
 }
 
 export function leaveParty(quiet) {
@@ -260,33 +344,82 @@ export function leaveParty(quiet) {
 function renderPanel() {
   let el = $('#party');
   if (!party) { if (el) el.remove(); $('#tParty') && $('#tParty').classList.remove('on'); return; }
-  if (!el) { el = document.createElement('div'); el.id = 'party'; document.body.appendChild(el); }
+  const fresh = !el;
+  if (!el) { el = document.createElement('div'); el.id = 'party'; document.body.appendChild(el); dragPanel(el); }
   $('#tParty') && $('#tParty').classList.add('on');
   const host = party.role === 'host';
-  el.innerHTML = `<header><b>👥 ${host ? 'tu sala' : 'en la sala'}</b><code title="copiar código">${esc(party.code)}</code><span class="sp"></span><button class="ico" data-pa="min" title="achicar">–</button><button class="ico" data-pa="leave" title="salir">✕</button></header>
+  el.innerHTML = `<header><b>👥 ${host ? 'tu sala' : 'en la sala'}</b><code title="copiar código">${esc(party.code)}</code><span class="sp"></span><button class="ico" data-pa="help" title="comandos del chat">?</button><button class="ico" data-pa="min" title="achicar">–</button><button class="ico" data-pa="leave" title="salir">✕</button></header>
     <div class="pbody">
       <div class="pmem">${[...party.members.values()].map((n) => `<span>${esc(n)}</span>`).join('') || '<span class="m">esperando…</span>'}</div>
-      ${host ? '<div class="m">lo que pongas lo escuchan todos</div>' : `<div class="m" id="partyNp">${esc(party.npText || 'esperando al anfitrión…')}</div>`}
+      ${host ? `<div class="m">lo que pongas lo escuchan todos</div><label class="pauto"><input type="checkbox" id="partyAuto"${P.get('partyAuto') === true ? ' checked' : ''}> aceptar los pedidos sin preguntar</label><div class="preqs" id="partyReqs" hidden></div>` : `<div class="m" id="partyNp">${esc(party.npText || 'esperando al anfitrión…')}</div>`}
       <div class="pchat" id="partyChat"></div>
-      <form class="pin"><input id="partyIn" maxlength="300" placeholder="${host ? 'escribí algo…' : 'escribí, o «/pedir canción» para pedir una'}" autocomplete="off"><button class="go" type="submit">↵</button></form>
+      <form class="pin"><input id="partyIn" maxlength="300" placeholder="${host ? 'escribí algo, o /ayuda' : 'escribí, o /ayuda para ver los comandos'}" autocomplete="off"><button class="go" type="submit">↵</button></form>
     </div>`;
   el.querySelector('code').onclick = () => navigator.clipboard.writeText(party.code).then(() => toast('código copiado'));
   el.querySelector('[data-pa="leave"]').onclick = () => leaveParty();
-  el.querySelector('[data-pa="min"]').onclick = () => el.classList.toggle('min');
+  el.querySelector('[data-pa="min"]').onclick = () => { el.classList.toggle('min'); placePanel(el, P.get('partyPos')); };
+  el.querySelector('[data-pa="help"]').onclick = () => showHelp();
+  if (host) {
+    el.querySelector('#partyAuto').onchange = (e) => {
+      P.set('partyAuto', e.target.checked);
+      if (e.target.checked) for (const p of (party.pending || []).slice()) decide(p.id, true);   // los que esperaban, aceptados
+    };
+    el.querySelector('#partyReqs').onclick = (e) => {
+      const b = e.target.closest('[data-ok], [data-no]'); if (!b) return;
+      decide(+(b.dataset.ok || b.dataset.no), !!b.dataset.ok);
+    };
+    renderReqs();
+  }
   el.querySelector('form').onsubmit = (e) => {
     e.preventDefault();
     const inp = $('#partyIn'), text = inp.value.trim(); inp.value = '';
     if (!text) return;
-    const req = /^\/(pedir|pido|p)\s+(.+)/i.exec(text);
-    if (req) {
-      if (host) return request(party.name, req[2]);
-      send(party.peers.get('host').ch, { t: 'req', q: req[2] }); sysMsg('pediste «' + req[2] + '»'); return;
+    const c = parseCmd(text);
+    if (c) {
+      if (c.kind === 'help') return showHelp();
+      if (c.kind === 'unknown') return sysMsg('no conozco ese comando · escribí /ayuda para ver la lista');
+      if (host) return runCmd(party.name, c);
+      // invitado: le llega al anfitrión como pedido (las canciones con el mensaje de siempre, así lo entienden también versiones viejas)
+      if (c.kind === 'song') { const q = shortReq(c.q); send(party.peers.get('host').ch, { t: 'req', q }); sysMsg('pediste «' + q + '»'); return; }
+      send(party.peers.get('host').ch, { t: 'cmd', c: c.kind }); sysMsg('pediste ' + CMD_TXT[c.kind]); return;
     }
     if (host) chat(party.name, text);
     else send(party.peers.get('host').ch, { t: 'chat', text });
   };
   renderChat();
+  if (fresh) placePanel(el, P.get('partyPos'));
 }
+
+// el chat se mueve arrastrándolo del encabezado y queda donde lo dejaste (doble clic en el encabezado: vuelve a su lugar)
+function placePanel(el, pos) {
+  if (!pos || !isFinite(pos.x) || !isFinite(pos.y)) { Object.assign(el.style, { left: '', top: '', right: '', bottom: '' }); return; }
+  const w = el.offsetWidth, h = el.offsetHeight;
+  const x = Math.max(4, Math.min(innerWidth - w - 4, pos.x));
+  const y = Math.max(4, Math.min(innerHeight - h - 4, pos.y));   // siempre entero adentro de la ventana
+  Object.assign(el.style, { left: x + 'px', top: y + 'px', right: 'auto', bottom: 'auto' });
+}
+function dragPanel(el) {
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !e.target.closest('header') || e.target.closest('button, code')) return;
+    e.preventDefault();
+    const r = el.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+    el.classList.add('drag');
+    const move = (ev) => placePanel(el, { x: ev.clientX - dx, y: ev.clientY - dy });
+    const up = () => {
+      removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+      el.classList.remove('drag');
+      const b = el.getBoundingClientRect();
+      P.set('partyPos', { x: Math.round(b.left), y: Math.round(b.top) });
+    };
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  });
+  el.addEventListener('dblclick', (e) => {
+    if (!e.target.closest('header') || e.target.closest('button, code')) return;
+    P.set('partyPos', null); placePanel(el, null);
+  });
+}
+addEventListener('resize', () => { const el = $('#party'); if (el) placePanel(el, P.get('partyPos')); });
+
 function renderChat() {
   const c = $('#partyChat'); if (!c || !party) return;
   c.innerHTML = party.chat.slice(-60).map((m) => m.sys ? `<div class="psys">${esc(m.text)}</div>` : `<div><b>${esc(m.who)}</b> ${esc(m.text)}</div>`).join('');

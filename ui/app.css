@@ -703,7 +703,8 @@ body.vinyl .cover.video img,body.vinyl .cover.video::after{display:none}
 .tidy-n s{color:var(--dim);font-size:12px}
 /* escuchar juntos */
 #party{position:fixed;right:16px;bottom:96px;width:min(340px,calc(100vw - 32px));max-height:min(460px,60vh);display:flex;flex-direction:column;z-index:60;background:color-mix(in srgb,var(--ink) 92%,transparent);border:1px solid var(--bd);border-radius:var(--r);box-shadow:0 18px 50px #0009;backdrop-filter:blur(14px)}
-#party header{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--bd)}
+#party header{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--bd);cursor:grab;touch-action:none;user-select:none}
+#party.drag{opacity:.92}#party.drag header{cursor:grabbing}
 #party header code{font-weight:700;color:var(--ac);cursor:pointer;letter-spacing:.08em}
 #party header .sp{flex:1}
 #party.min .pbody{display:none}
@@ -713,6 +714,13 @@ body.vinyl .cover.video img,body.vinyl .cover.video::after{display:none}
 #party .pchat{flex:1;overflow:auto;min-height:80px;font-size:13px;display:flex;flex-direction:column;gap:3px}
 #party .pchat b{color:var(--ac)}
 #party .psys{color:var(--dim);font-size:12px;font-style:italic}
+#party .pauto{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dim);cursor:pointer}
+#party .preqs{display:flex;flex-direction:column;gap:4px;max-height:120px;overflow:auto}
+#party .preqs[hidden]{display:none}
+#party .preq{display:flex;align-items:center;gap:8px;padding:4px 8px;border-radius:var(--r-sm);background:color-mix(in srgb,var(--ac) 14%,transparent);font-size:12px}
+#party .preq span{flex:1;min-width:0;overflow-wrap:anywhere}
+#party .preq .ok{color:#7ddc8a;font-weight:700;font-size:14px}
+#party .preq .no{color:var(--dim);font-size:13px}
 #party .pin{display:flex;gap:6px}
 #party .pin input{flex:1;min-width:0;background:color-mix(in srgb,var(--ink) 50%,transparent);border:1px solid var(--bd);border-radius:var(--r-sm);padding:6px 8px;color:inherit;font:inherit;outline:0}
 #tParty.on{background:var(--ac);color:var(--ink)}

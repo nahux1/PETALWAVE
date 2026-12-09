@@ -1,5 +1,12 @@
 # petalwave — registro de cambios
 
+## 2.27.2 — Juntos: comandos, pedidos con aprobación, links y chat que se mueve
+- **Comandos** (`ui/js/party.js` `CMDS`/`parseCmd`): `/pedir|/pido|/p`, `/saltar|/siguiente`, `/anterior`, `/pausa`, `/play|/seguir`, `/ayuda` (y botón **?** en el encabezado). Comando desconocido → aviso local.
+- **Pedidos con aprobación**: el invitado manda `{t:'req', q}` (canciones, igual que antes, así lo entienden versiones viejas) o `{t:'cmd', c}`; el anfitrión los junta en `party.pending` (`ask`), con ✓/✕ en `#partyReqs` (`decide`). Opción `partyAuto` ("aceptar los pedidos sin preguntar"; al marcarla acepta los que esperaban). Sin repetidos, máximo 5 por invitado y 20 en total.
+- **Links en /pedir** (`ytLink`): YouTube y YouTube Music (watch?v=, youtu.be/, shorts/, live/, embed/) → `/api/ytm/songs`; el invitado manda el link corto (`shortReq`); otros links avisan.
+- **Chat movible** (`placePanel`/`dragPanel`): se arrastra del encabezado, queda en `partyPos` (siempre adentro de la ventana), doble clic vuelve a su lugar.
+- Android sin cambios (1.21.4).
+
 ## 2.27.1 — Juntos: escuchar lo que pone el anfitrión aunque sea un archivo de su PC
 - `ui/js/party.js` `follow`: si el aviso `np` llega sin `ytId` (archivo local sin etiqueta de YouTube, o una online vieja sin el campo), el invitado busca en YouTube Music `título + artista` (`lookup`, una vez por canción; elige la de duración parecida, ±8 s) y la reproduce. Radios y podcasts (`cast`) avisan que no se pueden compartir.
 - El anfitrión saca el `ytId` del id `yt_…` si falta.
