@@ -1,5 +1,13 @@
 # petalwave — registro de cambios
 
+## 2.27.4 — Juntos: conectados, salas públicas, roles, expulsar/bloquear, emojis e imágenes (Android 1.21.6)
+- **Conectados y salas públicas** (`ui/js/party.js` lobby): tema compartido de ntfy.sh (`derive('PETALWAVE-LOBBY-V1')`, cifrado con clave fija de la app: solo ofusca). Opción `partyOnline` (apagada de fábrica): avisa `{t:'here', uid, name, room}` al activarse, al cambiar la sala (como mucho cada 20 s) y cada 10 min; `{t:'bye'}` al salir o desactivarlo; se descartan los avisos de más de 11,5 min. La ventana de Juntos lee `sse?since=12m` aunque no aparezcas. Salas públicas (`party.public`, `partyPublic`) con botón "unirme"; privadas como antes (solo código).
+- **Roles y colores**: cada nombre con *(anfitrión)* / *(invitado)*, color por nombre (FNV-1a sobre 10 colores) y 👑 para el anfitrión, en la lista, el chat y los pedidos.
+- **Expulsar (⏏) y bloquear (⛔)**: `{t:'kicked', ban}`; bloqueados por `partyUid` (id fijo de cada Petalwave, va en la oferta) y por nombre; a un bloqueado que vuelve se le contesta `{t:'banned'}`; "desbloquear" en el panel.
+- **Desactivar pedidos** (`partyReqs`): el anfitrión los apaga; los invitados reciben `{t:'reqs', on}` y no mandan comandos.
+- **Emojis e imágenes** en el chat: selector de 36 emojis; imágenes por botón o Ctrl+V, achicadas a JPEG (≤ 230 KB en `data:` base64, GIF chicos tal cual), una cada 3 s; el anfitrión valida (`okImg`) y reenvía; el historial que recibe quien entra va sin imágenes; el chat guarda los últimos 200 mensajes.
+- Android 1.21.6.
+
 ## 2.27.3 — Juntos en Android (1.21.5)
 - **Android 1.21.5**: trae todo lo de 2.27.1 y 2.27.2 (Juntos sigue al anfitrión con archivos de su PC, comandos, pedidos con aprobación, links en /pedir, chat que se mueve).
 - `ui/js/party.js` `loaded()`: con el reproductor nativo de Android (`engine.native`) no hay `<audio>`; cuenta como cargada cuando el servicio avisó la duración (`_metaFor`) y no está esperando datos. Antes el invitado en Android nunca se sincronizaba (pausa, posición).
