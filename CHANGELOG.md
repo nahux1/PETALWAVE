@@ -1,5 +1,14 @@
 # petalwave — registro de cambios
 
+## 2.27.5 — Juntos: conectados sin nombre, chat más grande y con fondo, apodo, avisos y pedidos privados (Android 1.21.7)
+- **Conectados sin nombre** (lobby): todo Petalwave abierto avisa `{t:'here', uid, anon:1}` con un id que cambia en cada arranque (opción `partyAnon`, prendida de fábrica); con `partyOnline` avisa con nombre. `lobbyApply()` despide el id anterior al cambiar de modo. La ventana muestra "y N personas más sin mostrar su nombre".
+- **Conectados en la barra de arriba** (`#tOnline`, al lado de `#tDeps`): total con vos incluido; clic abre Juntos. El lobby se escucha siempre (`startLobby` al iniciar).
+- **Chat**: se agranda desde la esquina de arriba a la izquierda (`partySize`, doble clic = normal); menú ⚙ con apodo, **fondo** (aurora, atardecer, galaxia, pétalos, ondas en CSS, o imagen/GIF propio en `localStorage` `pw-party-bg`, hasta ~1,8 MB) y sonidos de aviso (`partySounds`).
+- **Avisos distintos**: mensaje (💬, una nota), imagen (🖼), pedido/comando (⚡, dos notas, cartel resaltado); en el chat los comandos van con ⚡ y barra amarilla (`kind:'cmd'`).
+- **Apodo**: `changeNick` (también con la sala abierta: `{t:'nick'}` al anfitrión, que avisa "X ahora se llama Y"); campo "tu apodo" en la ventana de Juntos (`data-noenter` en `core.js` modal: Enter en ese campo no crea la sala).
+- **Pedidos privados**: `tell(pid, …)` manda al que pidió (recibido, aceptado, rechazado, errores, pedidos desactivados); la sala solo ve "🎵 «canción»: suena después de esta", sin quién la pidió; los comandos aceptados no se anuncian. `party.pending` guarda el `pid`.
+- Android 1.21.7.
+
 ## 2.27.4 — Juntos: conectados, salas públicas, roles, expulsar/bloquear, emojis e imágenes (Android 1.21.6)
 - **Conectados y salas públicas** (`ui/js/party.js` lobby): tema compartido de ntfy.sh (`derive('PETALWAVE-LOBBY-V1')`, cifrado con clave fija de la app: solo ofusca). Opción `partyOnline` (apagada de fábrica): avisa `{t:'here', uid, name, room}` al activarse, al cambiar la sala (como mucho cada 20 s) y cada 10 min; `{t:'bye'}` al salir o desactivarlo; se descartan los avisos de más de 11,5 min. La ventana de Juntos lee `sse?since=12m` aunque no aparezcas. Salas públicas (`party.public`, `partyPublic`) con botón "unirme"; privadas como antes (solo código).
 - **Roles y colores**: cada nombre con *(anfitrión)* / *(invitado)*, color por nombre (FNV-1a sobre 10 colores) y 👑 para el anfitrión, en la lista, el chat y los pedidos.

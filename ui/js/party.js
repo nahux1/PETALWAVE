@@ -3,7 +3,7 @@
 // - las PCs/celulares se conectan directo entre sí (WebRTC). Para presentarse usan ntfy.sh (servicio gratis de
 //   mensajes), con los mensajes cifrados (AES-GCM) con el código de la sala: ntfy no puede leer nada.
 // - cada uno escucha la canción desde YouTube Music en su propio Petalwave (no se reenvía audio).
-import { P, api, bus, toast, modal, esc, prompt2, $, isRemote, isCast } from './core.js';
+import { P, api, bus, toast, modal, esc, prompt2, $, isRemote, isCast, ctxMenu, local } from './core.js';
 import { T, remoteTrack } from './data.js';
 import { engine } from './audio.js';
 import * as player from './player.js';
@@ -66,7 +66,7 @@ export async function createParty(pub = false) {
   party.es = listen(onHostSignal);
   renderPanel();
   sysMsg(pub ? `sala pública creada: aparece en la lista de conectados de Petalwave (código ${code})` : `sala privada creada: pasales el código ${code} a tus amigos`);
-  if (pub) { if (P.get('partyOnline') !== true) P.set('partyOnline', true); startLobby(); }
+  if (pub) { if (P.get('partyOnline') !== true) P.set('partyOnline', true); lobbyApply(); }
   lobbySoon();
   toast('👥 sala creada', { sub: 'código ' + code + ' · lo que pongas lo escuchan todos', ms: 4000 });
 }
@@ -143,7 +143,7 @@ function kick(id, ban) {
   p.kicked = true;
   if (ban) party.banned.push({ uid: p.uid || '', name: p.name });
   send(p.ch, { t: 'kicked', ban: !!ban });
-  if (party.pending) { party.pending = party.pending.filter((r) => r.who !== p.name); renderReqs(); }
+  if (party.pending) { party.pending = party.pending.filter((r) => r.pid !== id); renderReqs(); }
   sysMsg(`${p.name} ${ban ? 'fue bloqueado' : 'fue expulsado'} por el anfitrión`, true);
   setTimeout(() => dropPeer(id), 400);   // que le llegue el aviso antes de cortar
 }
@@ -169,8 +169,16 @@ async function onPeer(id, peer, m) {
   if (party.role === 'host') {
     if (m.t === 'join') { peer.name = String(m.name || peer.name).slice(0, 24); if (isBanned(peer.uid, peer.name)) { peer.kicked = true; send(peer.ch, { t: 'kicked', ban: true }); setTimeout(() => dropPeer(id), 400); return; } party.members.set(id, peer.name); broadcastMembers(); renderPanel(); }
     if (m.t === 'chat') chat(peer.name, m.text, true);
-    if (m.t === 'req') ask(peer.name, { kind: 'song', q: String(m.q || '').slice(0, 120).trim() });
-    if (m.t === 'cmd') ask(peer.name, { kind: String(m.c || '') });
+    if (m.t === 'req') ask(id, peer.name, { kind: 'song', q: String(m.q || '').slice(0, 120).trim() });
+    if (m.t === 'cmd') ask(id, peer.name, { kind: String(m.c || '') });
+    if (m.t === 'nick') {
+      const n = String(m.name || '').trim().replace(/\s+/g, ' ').slice(0, 24);
+      if (!n || n === peer.name || Date.now() - (peer.nickAt || 0) < 4000) return;
+      peer.nickAt = Date.now();
+      if (isBanned('', n)) return;   // no puede tomar el nombre de alguien bloqueado
+      const old = peer.name; peer.name = n; party.members.set(id, n); broadcastMembers();
+      sysMsg(`${old} ahora se llama ${n}`, true); renderPanel(); return;
+    }
     if (m.t === 'img' && okImg(m.data) && Date.now() - (peer.imgAt || 0) > 3000) { peer.imgAt = Date.now(); chatImg(peer.name, m.data); }
     return;
   }
@@ -178,8 +186,10 @@ async function onPeer(id, peer, m) {
   if (m.t === 'members') { party.members = new Map(m.members.map((n, i) => [i, n])); renderPanel(); }
   if (m.t === 'chat') {
     const img = okImg(m.img) ? m.img : '';
-    pushChat({ who: m.who, text: m.text, sys: m.sys, img }); renderChat();
-    if (!m.sys && m.who !== party.name) notifyChat(m.who, img ? '🖼 mandó una imagen' : m.text);
+    const kind = m.kind === 'cmd' ? 'cmd' : undefined;
+    pushChat({ who: m.who, text: m.text, sys: m.sys, img, kind }); renderChat();
+    if (m.sys) { if (kind) notify('cmd', '', m.text); }
+    else if (m.who !== party.name) notify(img ? 'img' : 'msg', m.who, img ? 'mandó una imagen' : m.text);
   }
   if (m.t === 'reqs') { party.reqsOff = m.on === false; renderPanel(); }
   if (m.t === 'np') follow(m);
@@ -301,7 +311,7 @@ async function sendImage(f) {
 function chatImg(who, d) {
   pushChat({ who, text: '', img: d }); renderChat();
   if (party.role === 'host') toAll({ t: 'chat', who, text: '🖼 imagen', img: d });
-  if (who !== party.name) notifyChat(who, '🖼 mandó una imagen');
+  if (who !== party.name) notify('img', who, 'mandó una imagen');
 }
 // el chat guarda los últimos 200 mensajes (las imágenes ocupan memoria)
 function pushChat(m) { party.chat.push(m); if (party.chat.length > 200) party.chat.splice(0, party.chat.length - 200); }
@@ -311,15 +321,40 @@ function chat(who, text, relay) {
   const msg = { t: 'chat', who, text };
   pushChat({ who, text }); renderChat();
   if (party.role === 'host') toAll(msg);
-  if (who !== party.name) notifyChat(who, text);
+  if (who !== party.name) notify('msg', who, text);
   void relay;
 }
-function sysMsg(text, share) {
+function sysMsg(text, share, kind) {
   if (!party) return;
-  pushChat({ who: '', text, sys: true }); renderChat();
-  if (share && party.role === 'host') toAll({ t: 'chat', who: '', text, sys: true });
+  pushChat({ who: '', text, sys: true, kind }); renderChat();
+  if (share && party.role === 'host') toAll({ t: 'chat', who: '', text, sys: true, kind });
 }
-function notifyChat(who, text) { if (!$('#party') || $('#party').classList.contains('min')) toast('💬 ' + who, { sub: text, ms: 3000 }); }
+// avisos: un mensaje (💬, una nota), una imagen (🖼) o un pedido/comando (⚡, dos notas que suben) suenan y se ven distinto.
+// El sonido va siempre (se apaga en ⚙ → sonidos de aviso); el cartel, solo si el chat está achicado o la ventana no está a la vista
+let ac = null, beepAt = 0;
+function beep(kind) {
+  if (P.get('partySounds') === false || Date.now() - beepAt < 350) return;
+  beepAt = Date.now();
+  try {
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    if (ac.state !== 'running') ac.resume().catch(() => {});
+    const t = ac.currentTime + 0.01;
+    const notes = kind === 'cmd' ? [[660, 0], [990, 0.11]] : kind === 'img' ? [[880, 0], [880, 0.09]] : [[784, 0]];
+    for (const [f, d] of notes) {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = kind === 'cmd' ? 'triangle' : 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.09, t + d + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.22);
+      o.connect(g); g.connect(ac.destination); o.start(t + d); o.stop(t + d + 0.25);
+    }
+  } catch {}
+}
+function notify(kind, who, text) {
+  beep(kind);
+  const el = $('#party');
+  if (el && !el.classList.contains('min') && !document.hidden && document.hasFocus()) return;
+  const ic = kind === 'cmd' ? '⚡ ' : kind === 'img' ? '🖼 ' : '💬 ';
+  toast(ic + (who || 'sala'), { sub: String(text || '').slice(0, 140), ms: kind === 'cmd' ? 5000 : 3000, kind: kind === 'cmd' ? 'warn' : undefined });
+}
 
 // pedidos: el anfitrión busca en YouTube Music y la pone después de la actual
 // links: YouTube y YouTube Music (watch?v=, youtu.be/, shorts/, live/, embed/); devuelve el videoId o null
@@ -332,7 +367,15 @@ const isUrl = (q) => /^(https?:\/\/|www\.)\S+$/i.test(q);
 // el invitado manda el link corto (los de compartir traen parámetros largos y el pedido se corta en 120 letras)
 const shortReq = (q) => { const id = ytLink(q); return id ? 'https://youtu.be/' + id : q; };
 
-async function request(who, q) {
+// mensaje privado de la sala: solo lo ve esa persona (pid = su id; sin pid, es el propio anfitrión)
+function tell(pid, text) {
+  if (!party) return;
+  if (!pid || pid === party.me) return sysMsg(text, false, 'cmd');
+  const p = party.peers.get(pid); if (p) send(p.ch, { t: 'chat', who: '', text, sys: true, kind: 'cmd' });
+}
+
+// pedido de canción: los errores se le cuentan solo al que pidió; que se agregó lo ven todos (cambia lo que van a escuchar)
+async function request(who, q, pid) {
   q = String(q || '').trim();
   if (!q) return;
   try {
@@ -341,18 +384,18 @@ async function request(who, q) {
     if (id) {
       const j = await api.get('/api/ytm/songs?ids=' + id);
       it = (j.tracks || j.items || []).find((x) => x.videoId === id && x.title && x.available !== false) || null;
-      if (!it) { sysMsg(`${who} pidió un link de YouTube, pero ese video no existe o no se puede escuchar`, true); return; }
+      if (!it) { tell(pid, 'ese link de YouTube no existe o no se puede escuchar'); return; }
     } else if (isUrl(q)) {
-      sysMsg(`${who} pidió un link que no es de YouTube: se puede pedir con un link de YouTube o YouTube Music, o con el nombre de la canción`, true); return;
+      tell(pid, 'ese link no es de YouTube: se puede pedir con un link de YouTube o YouTube Music, o con el nombre de la canción'); return;
     } else {
       const j = await api.get('/api/ytm/search?filter=songs&q=' + encodeURIComponent(q));
       it = (j.items || []).find((x) => x.videoId);
-      if (!it) { sysMsg(`${who} pidió «${q}», pero no la encontré`, true); return; }
+      if (!it) { tell(pid, `no encontré «${q}»`); return; }
     }
     const t = T('yt_' + it.videoId) || remoteTrack(it);
     player.playNext([t.id]);
-    sysMsg(`${who} pidió «${t.title}» — ${t.artist}: suena después de esta`, true);
-  } catch { sysMsg(`${who} pidió «${q}» (no pude buscarla)`, true); }
+    sysMsg(`🎵 «${t.title}» — ${t.artist}: suena después de esta`, true, 'cmd');
+  } catch { tell(pid, `no pude buscar «${q}»`); }
 }
 
 // ---------- comandos ----------
@@ -375,41 +418,43 @@ function parseCmd(text) {
 const label = (c) => (c.kind === 'song' ? `«${c.q}»` : CMD_TXT[c.kind]);
 function showHelp() {
   const host = party.role === 'host';
-  sysMsg('comandos: ' + CMDS.map((c) => c.help).join(' · ') + (host ? '' : ' · los pedidos los acepta el anfitrión'));
+  sysMsg('comandos: ' + CMDS.map((c) => c.help).join(' · ') + (host ? '' : ' · los pedidos los acepta el anfitrión y la respuesta te llega solo a vos'));
 }
 
 // el anfitrión hace el comando (suyo, o de un invitado que aceptó)
-async function runCmd(who, c) {
-  if (c.kind === 'song') return request(who, c.q);
+// (los comandos no se anuncian a toda la sala: el cambio en la música ya lo ven todos)
+async function runCmd(who, c, pid) {
+  if (c.kind === 'song') return request(who, c.q, pid);
   if (c.kind === 'skip') player.next();
   else if (c.kind === 'prev') player.prev();
   else if (c.kind === 'pause') { if (!engine.paused) await player.toggle(); }
   else if (c.kind === 'play') { if (engine.paused) await player.toggle(); }
   else return;
-  sysMsg(`${who}: ${CMD_TXT[c.kind]} ✓`, true);
+  if (pid && pid !== party.me) sysMsg(`${who}: ${CMD_TXT[c.kind]} ✓`, false, 'cmd');   // el anfitrión anota qué aceptó
 }
 
-// pedidos de los invitados: esperan a que el anfitrión los acepte o no
+// pedidos de los invitados: esperan a que el anfitrión los acepte o no.
+// Son privados: el pedido, si se aceptó o no, solo lo ven el que pidió y el anfitrión (no toda la sala)
 let reqN = 0;
-function ask(who, c) {
+function ask(pid, who, c) {
   if (!party || party.role !== 'host' || !KINDS.includes(c.kind) || (c.kind === 'song' && !c.q)) return;
-  if (P.get('partyReqs') === false) return sysMsg(`${who} pidió ${label(c)}, pero el anfitrión desactivó los pedidos`, true);
-  if (P.get('partyAuto') === true) return runCmd(who, c);
+  if (P.get('partyReqs') === false) return tell(pid, `el anfitrión desactivó los pedidos: no se mandó ${label(c)}`);
+  if (P.get('partyAuto') === true) { tell(pid, `el anfitrión aceptó tu pedido: ${label(c)} ✓`); return runCmd(who, c, pid); }
   const list = party.pending || (party.pending = []);
-  if (list.some((p) => p.who === who && p.c.kind === c.kind && p.c.q === c.q)) return;   // ya lo pidió
-  if (list.length >= 20 || list.filter((p) => p.who === who).length >= 5) return;      // que nadie llene la lista
-  list.push({ id: ++reqN, who, c });
-  sysMsg(`${who} pide ${label(c)}: esperando al anfitrión`, true);
+  if (list.some((p) => p.pid === pid && p.c.kind === c.kind && p.c.q === c.q)) return;   // ya lo pidió
+  if (list.length >= 20 || list.filter((p) => p.pid === pid).length >= 5) return tell(pid, 'tenés muchos pedidos esperando: esperá a que el anfitrión responda');
+  list.push({ id: ++reqN, pid, who, c });
+  tell(pid, `tu pedido le llegó al anfitrión: ${label(c)} · esperá a que lo acepte`);
   renderReqs();
-  const el = $('#party'); if (!el || el.classList.contains('min')) toast('👥 ' + who + ' pide ' + label(c), { sub: 'aceptalo o no en el chat de la sala', ms: 4000 });
+  notify('cmd', who, 'pide ' + label(c) + ' · aceptalo o no en el chat de la sala');
 }
 function decide(id, ok) {
   if (!party || !party.pending) return;
   const i = party.pending.findIndex((p) => p.id === id); if (i < 0) return;
   const [p] = party.pending.splice(i, 1);
   renderReqs();
-  if (ok) runCmd(p.who, p.c);
-  else sysMsg(`el anfitrión no aceptó lo que pidió ${p.who}: ${label(p.c)}`, true);
+  if (ok) { tell(p.pid, `el anfitrión aceptó tu pedido: ${label(p.c)} ✓`); runCmd(p.who, p.c, p.pid); }
+  else { tell(p.pid, `el anfitrión no aceptó tu pedido: ${label(p.c)}`); sysMsg(`no aceptaste lo que pidió ${p.who}: ${label(p.c)}`, false, 'cmd'); }
 }
 function renderReqs() {
   const box = $('#partyReqs'); if (!box || !party) return;
@@ -435,10 +480,10 @@ function renderPanel() {
   let el = $('#party');
   if (!party) { if (el) el.remove(); $('#tParty') && $('#tParty').classList.remove('on'); return; }
   const fresh = !el;
-  if (!el) { el = document.createElement('div'); el.id = 'party'; document.body.appendChild(el); dragPanel(el); }
+  if (!el) { el = document.createElement('div'); el.id = 'party'; document.body.appendChild(el); dragPanel(el); sizePanel(el); applySize(el); }
   $('#tParty') && $('#tParty').classList.add('on');
   const host = party.role === 'host';
-  el.innerHTML = `<header><b>👥 ${host ? 'tu sala' : 'en la sala'}</b>${host ? `<small class="ptype" title="${party.public ? 'aparece en la lista de conectados' : 'solo se entra con el código'}">${party.public ? '🌐 pública' : '🔒 privada'}</small>` : ''}<code title="copiar código">${esc(party.code)}</code><span class="sp"></span><button class="ico" data-pa="help" title="comandos del chat">?</button><button class="ico" data-pa="min" title="achicar">–</button><button class="ico" data-pa="leave" title="salir">✕</button></header>
+  el.innerHTML = `<div class="pbg"></div><div class="pgrip" title="arrastrá para agrandar o achicar el chat (doble clic: tamaño normal)"></div><header><b>👥 ${host ? 'tu sala' : 'en la sala'}</b>${host ? `<small class="ptype" title="${party.public ? 'sala pública: aparece en la lista de conectados' : 'sala privada: solo se entra con el código'}">${party.public ? '🌐' : '🔒'}</small>` : ''}<code title="copiar código">${esc(party.code)}</code><span class="sp"></span><button class="ico" data-pa="cfg" title="apodo, fondo y avisos">⚙</button><button class="ico" data-pa="help" title="comandos del chat">?</button><button class="ico" data-pa="min" title="achicar">–</button><button class="ico" data-pa="leave" title="salir">✕</button></header>
     <div class="pbody">
       <div class="pmem">${memberChips(host) || '<span class="m">esperando…</span>'}</div>
       ${host && party.banned.length ? `<div class="pban">bloqueados: ${party.banned.map((b, i) => `<span>${esc(b.name)} <button class="ico" data-unban="${i}" title="dejar que vuelva a entrar">desbloquear</button></span>`).join('')}</div>` : ''}
@@ -451,6 +496,8 @@ function renderPanel() {
   el.querySelector('[data-pa="leave"]').onclick = () => leaveParty();
   el.querySelector('[data-pa="min"]').onclick = () => { el.classList.toggle('min'); placePanel(el, P.get('partyPos')); };
   el.querySelector('[data-pa="help"]').onclick = () => showHelp();
+  el.querySelector('[data-pa="cfg"]').onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); chatMenu(r.left, r.bottom + 4); };
+  applyBg(el);
   const emo = el.querySelector('#partyEmo'), inp = el.querySelector('#partyIn'), file = el.querySelector('#partyFile');
   el.querySelector('[data-pa="emo"]').onclick = () => { emo.hidden = !emo.hidden; };
   emo.onclick = (e) => {
@@ -505,14 +552,117 @@ function renderPanel() {
       if (host) return runCmd(party.name, c);
       if (party.reqsOff) return sysMsg('el anfitrión desactivó los pedidos por ahora');
       // invitado: le llega al anfitrión como pedido (las canciones con el mensaje de siempre, así lo entienden también versiones viejas)
-      if (c.kind === 'song') { const q = shortReq(c.q); send(party.peers.get('host').ch, { t: 'req', q }); sysMsg('pediste «' + q + '»'); return; }
-      send(party.peers.get('host').ch, { t: 'cmd', c: c.kind }); sysMsg('pediste ' + CMD_TXT[c.kind]); return;
+      if (c.kind === 'song') { const q = shortReq(c.q); send(party.peers.get('host').ch, { t: 'req', q }); sysMsg('pediste «' + q + '»', false, 'cmd'); return; }
+      send(party.peers.get('host').ch, { t: 'cmd', c: c.kind }); sysMsg('pediste ' + CMD_TXT[c.kind], false, 'cmd'); return;
     }
     if (host) chat(party.name, text);
     else send(party.peers.get('host').ch, { t: 'chat', text });
   };
   renderChat();
   if (fresh) placePanel(el, P.get('partyPos'));
+}
+
+// ---------- tamaño del chat ----------
+// se agranda o achica arrastrando la esquina de arriba a la izquierda (queda fija la de abajo a la derecha); se guarda
+const SZ = { minW: 280, minH: 240 };
+function applySize(el) {
+  const z = P.get('partySize');
+  if (!z || !isFinite(z.w) || !isFinite(z.h)) { el.style.width = ''; el.style.height = ''; el.style.maxHeight = ''; el.classList.remove('sized'); return; }
+  el.style.width = Math.max(SZ.minW, Math.min(innerWidth - 16, z.w)) + 'px';
+  el.style.height = Math.max(SZ.minH, Math.min(innerHeight - 16, z.h)) + 'px';
+  el.style.maxHeight = 'none'; el.classList.add('sized');
+}
+function sizePanel(el) {
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !e.target.closest('.pgrip')) return;
+    e.preventDefault(); e.stopPropagation();
+    const r = el.getBoundingClientRect(), right = r.right, bottom = r.bottom;
+    el.classList.add('drag');
+    const move = (ev) => {
+      const w = Math.max(SZ.minW, Math.min(right - 4, right - ev.clientX)), h = Math.max(SZ.minH, Math.min(bottom - 4, bottom - ev.clientY));
+      Object.assign(el.style, { width: w + 'px', height: h + 'px', maxHeight: 'none', left: right - w + 'px', top: bottom - h + 'px', right: 'auto', bottom: 'auto' });
+      el.classList.add('sized');
+    };
+    const up = () => {
+      removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+      el.classList.remove('drag');
+      const b = el.getBoundingClientRect();
+      P.set('partySize', { w: Math.round(b.width), h: Math.round(b.height) });
+      P.set('partyPos', { x: Math.round(b.left), y: Math.round(b.top) });
+    };
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  }, true);
+  el.addEventListener('dblclick', (e) => { if (e.target.closest('.pgrip')) { P.set('partySize', null); applySize(el); placePanel(el, P.get('partyPos')); } });
+}
+
+// ---------- fondo del chat ----------
+// animados (CSS) o una imagen/GIF tuya; es solo tuyo (no se manda a los demás) y queda guardado en esta PC
+const BGS = { none: 'sin fondo', aurora: 'aurora', atardecer: 'atardecer', galaxia: 'galaxia', petalos: 'pétalos', ondas: 'ondas' };
+const BG_MAX = 2.5 * 1024 * 1024;
+function applyBg(el) {
+  const bg = el.querySelector('.pbg'); if (!bg) return;
+  const k = P.get('partyBg') || 'none';
+  bg.className = 'pbg' + (k !== 'none' && k !== 'img' ? ' bg-' + k : '');
+  const img = k === 'img' ? local.get('pw-party-bg', '') : '';
+  bg.style.backgroundImage = img && /^data:image\/(png|jpeg|webp|gif);base64,/.test(img) ? `url("${img}")` : '';
+  el.classList.toggle('hasbg', k !== 'none');
+}
+async function pickBg() {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+  inp.onchange = async () => {
+    const f = inp.files && inp.files[0]; if (!f) return;
+    let d = '';
+    try {
+      if (f.type === 'image/gif' && f.size <= BG_MAX * 0.74) d = await readUrl(f);   // los GIF van tal cual, para que se muevan
+      else {
+        const bmp = await createImageBitmap(f), k = Math.min(1, 1400 / Math.max(bmp.width, bmp.height));
+        const cv = document.createElement('canvas'); cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+        cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height); d = cv.toDataURL('image/jpeg', 0.85);
+      }
+    } catch { return toast('no pude abrir esa imagen', { kind: 'warn' }); }
+    if (d.length > BG_MAX) return toast('la imagen es muy pesada', { sub: 'los GIF pueden pesar hasta 1,8 MB', kind: 'warn' });
+    local.set('pw-party-bg', d);
+    if (local.get('pw-party-bg', '') !== d) return toast('no hay lugar para guardar esa imagen', { sub: 'probá con una más chica', kind: 'warn' });
+    P.set('partyBg', 'img'); const el = $('#party'); if (el) applyBg(el);
+    toast('fondo del chat cambiado');
+  };
+  inp.click();
+}
+function setBg(k) { P.set('partyBg', k); const el = $('#party'); if (el) applyBg(el); }
+
+// ---------- apodo ----------
+// tu nombre en las salas es un apodo: lo cambiás cuando quieras (también con la sala abierta)
+let nickAt = 0;
+export async function changeNick(given) {
+  const cur = P.get('partyName') || '';
+  let n = given != null ? given : await prompt2('Tu apodo', 'Así te ven los demás en las salas y en la lista de conectados', cur);
+  if (!n) return;
+  n = n.trim().replace(/\s+/g, ' ').slice(0, 24);
+  if (!n || n === cur) return n === cur;
+  if (Date.now() - nickAt < 5000) { toast('esperá unos segundos para cambiarlo de nuevo'); return false; }
+  nickAt = Date.now();
+  P.set('partyName', n);
+  if (party) {
+    const old = party.name; party.name = n;
+    if (party.role === 'host') { party.members.set(party.me, n); broadcastMembers(); sysMsg(`${old} ahora se llama ${n}`, true); renderPanel(); }
+    else send(party.peers.get('host').ch, { t: 'nick', name: n });
+  }
+  lobbySoon();
+  toast('ahora te llamás ' + n);
+  return true;
+}
+function chatMenu(x, y) {
+  const bg = P.get('partyBg') || 'none', snd = P.get('partySounds') !== false;
+  ctxMenu(x, y, [
+    { label: '✏️ cambiar mi apodo (' + (P.get('partyName') || '—') + ')', fn: changeNick },
+    { label: '🎨 fondo del chat', sub: () => [
+      ...Object.entries(BGS).map(([k, v]) => ({ label: (bg === k ? '● ' : '○ ') + v, fn: () => setBg(k) })),
+      { sep: true },
+      { label: (bg === 'img' ? '● ' : '○ ') + 'imagen o GIF tuyo…', fn: pickBg },
+    ] },
+    { label: (snd ? '🔔' : '🔕') + ' sonidos de aviso: ' + (snd ? 'sí' : 'no'), fn: () => { P.set('partySounds', !snd); toast('sonidos de aviso: ' + (!snd ? 'sí' : 'no')); if (!snd) beep('msg'); } },
+    { label: '⤢ tamaño normal del chat', fn: () => { P.set('partySize', null); const el = $('#party'); if (el) { applySize(el); placePanel(el, P.get('partyPos')); } } },
+  ]);
 }
 
 // el chat se mueve arrastrándolo del encabezado y queda donde lo dejaste (doble clic en el encabezado: vuelve a su lugar)
@@ -568,7 +718,7 @@ function memberChips(host) {
 
 function renderChat() {
   const c = $('#partyChat'); if (!c || !party) return;
-  c.innerHTML = party.chat.slice(-60).map((m) => m.sys ? `<div class="psys">${esc(m.text)}</div>`
+  c.innerHTML = party.chat.slice(-60).map((m) => m.sys ? (m.kind === 'cmd' ? `<div class="pcmd">⚡ ${esc(m.text)}</div>` : `<div class="psys">${esc(m.text)}</div>`)
     : m.img && okImg(m.img) ? `<div>${whoTag(m.who)}<br><img class="pimg" src="${esc(m.img)}" data-who="${esc(m.who)}" alt="imagen"></div>`
     : `<div>${whoTag(m.who)} ${esc(m.text)}</div>`).join('');
   c.querySelectorAll('img.pimg').forEach((im) => { if (!im.complete) im.onload = () => { c.scrollTop = c.scrollHeight; }; });
@@ -576,17 +726,24 @@ function renderChat() {
 }
 
 // ---------- conectados y salas públicas (lobby) ----------
-// Cada Petalwave que eligió "aparecer como conectado" avisa en un tema de ntfy.sh compartido (cifrado con una clave
-// fija de la app: no es secreto, solo evita que se lea a simple vista) su nombre y, si tiene una sala pública, su código.
-// Avisa al activarlo, al cambiar su sala y cada 10 minutos (ntfy.sh permite unos 250 mensajes por día y por conexión).
+// Cada Petalwave abierto avisa que está conectado en un tema de ntfy.sh compartido (cifrado con una clave fija de la
+// app: no es secreto, solo evita que se lea a simple vista). Hay dos maneras:
+//  - sin nombre (de fábrica, se puede apagar): solo cuenta como "una persona más"; su id cambia cada vez que abrís
+//    Petalwave, así no se puede seguir a nadie de un día para otro
+//  - con nombre (si lo elegís): los demás ven tu nombre y tus salas públicas
+// Avisa al abrir Petalwave, al cambiar la manera o la sala, y cada 10 minutos (ntfy.sh permite unos 250 mensajes por
+// día y por conexión). Quien no avisa en 11,5 minutos deja de contar.
 const BEAT = 10 * 60e3, STALE = 11.5 * 60e3, MIN_GAP = 20e3;
-const lobby = { es: null, key: null, topic: '', people: new Map(), beatT: 0, soonT: 0, lastBeat: 0, views: new Set() };
+const ANON_ID = 'a' + (rid() + rid()).replace(/[^\w]/g, 'x');
+const lobby = { es: null, key: null, topic: '', people: new Map(), beatT: 0, soonT: 0, lastBeat: 0, sentId: '', views: new Set() };
 async function lobbyInit() {
   if (lobby.key) return;
   const d = await derive('PETALWAVE-LOBBY-V1');
   lobby.key = d.key; lobby.topic = d.topic.replace(/^pw/, 'pwl');
 }
-const lobbyOn = () => P.get('partyOnline') === true;
+const lobbyOn = () => P.get('partyOnline') === true && !!P.get('partyName');      // con nombre
+const lobbyAnon = () => !lobbyOn() && P.get('partyAnon') !== false;                // sin nombre
+const beatId = () => (lobbyOn() ? myUid() : lobbyAnon() ? ANON_ID : '');
 async function lobbyPost(o) { await lobbyInit(); try { await fetch(NTFY + lobby.topic, { method: 'POST', body: await seal(o, lobby.key), headers: { Cache: 'yes', Firewall: 'no' }, keepalive: true }); } catch {} }
 function myRoom() {
   if (!party || party.role !== 'host' || !party.public) return null;
@@ -594,16 +751,24 @@ function myRoom() {
 }
 async function lobbyBeat() {
   clearTimeout(lobby.soonT); lobby.soonT = 0;
-  if (!lobbyOn()) return;
-  const name = P.get('partyName'); if (!name) return;
-  lobby.lastBeat = Date.now();
-  await lobbyPost({ t: 'here', uid: myUid(), name, room: myRoom() });
+  const id = beatId(); if (!id) return;
+  lobby.lastBeat = Date.now(); lobby.sentId = id;
+  await lobbyPost(lobbyOn() ? { t: 'here', uid: id, name: P.get('partyName'), room: myRoom() } : { t: 'here', uid: id, anon: 1 });
 }
 // algo cambió (sala nueva, alguien entró): se avisa pronto, pero nunca más de una vez cada 20 s
 function lobbySoon() {
   if (!lobbyOn() || lobby.soonT) return;
   lobby.soonT = setTimeout(lobbyBeat, Math.max(500, MIN_GAP - (Date.now() - lobby.lastBeat)));
 }
+// se cambió la manera de aparecer (o se abrió Petalwave): se despide el id anterior y avisa el nuevo
+function lobbyApply() {
+  const id = beatId();
+  if (lobby.sentId && lobby.sentId !== id) { lobbyPost({ t: 'bye', uid: lobby.sentId }); lobby.sentId = ''; }
+  if (!id) { clearInterval(lobby.beatT); lobby.beatT = 0; clearTimeout(lobby.soonT); lobby.soonT = 0; return; }
+  if (!lobby.beatT) lobby.beatT = setInterval(lobbyBeat, BEAT);
+  if (lobby.sentId !== id) lobbyBeat();
+}
+// mirar quién está (mientras está abierta la ventana de Juntos, o siempre si aparecés con nombre)
 async function startLobby() {
   await lobbyInit();
   if (!lobby.es) {
@@ -614,35 +779,41 @@ async function startLobby() {
       const o = await open(m.message, lobby.key); if (!o || typeof o.uid !== 'string' || o.uid.length > 40) return;
       const at = Math.min(Date.now(), (+m.time || 0) * 1000 || Date.now());
       if (o.t === 'bye') lobby.people.delete(o.uid);
-      else if (o.t === 'here' && typeof o.name === 'string' && o.name.trim()) {
+      else if (o.t === 'here') {
         const prev = lobby.people.get(o.uid); if (prev && prev.at > at) return;
-        const r = o.room && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(o.room.code || '') ? { code: o.room.code, n: Math.max(1, Math.min(13, +o.room.n || 1)), max: 13 } : null;
-        lobby.people.set(o.uid, { name: o.name.trim().slice(0, 24), room: r, at });
+        if (o.anon) lobby.people.set(o.uid, { anon: true, at });
+        else if (typeof o.name === 'string' && o.name.trim()) {
+          const r = o.room && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(o.room.code || '') ? { code: o.room.code, n: Math.max(1, Math.min(13, +o.room.n || 1)), max: 13 } : null;
+          lobby.people.set(o.uid, { name: o.name.trim().slice(0, 24), room: r, at });
+        }
       }
       lobbyViews();
     };
   }
-  if (lobbyOn() && !lobby.beatT) { lobbyBeat(); lobby.beatT = setInterval(lobbyBeat, BEAT); }
-}
-function stopBeating() {
-  clearInterval(lobby.beatT); lobby.beatT = 0; clearTimeout(lobby.soonT); lobby.soonT = 0;
-  lobbyPost({ t: 'bye', uid: myUid() });
+  lobbyApply();
 }
 function lobbyList() {
-  const now = Date.now(), me = myUid();
+  const now = Date.now(), me = new Set([myUid(), ANON_ID]);
   for (const [u, x] of lobby.people) if (now - x.at > STALE) lobby.people.delete(u);
-  return [...lobby.people.entries()].filter(([u]) => u !== me).map(([, x]) => x)
-    .sort((a, b) => (!!b.room - !!a.room) || a.name.localeCompare(b.name));
+  const all = [...lobby.people.entries()].filter(([u]) => !me.has(u)).map(([, x]) => x);
+  return { named: all.filter((x) => !x.anon).sort((a, b) => (!!b.room - !!a.room) || a.name.localeCompare(b.name)), anon: all.filter((x) => x.anon).length };
 }
 const lobbyViews = () => { for (const f of lobby.views) f(); };
+function renderOnline() {
+  const n = $('#tOnlineN'); if (!n) return;
+  const { named, anon } = lobbyList(), total = named.length + anon + (beatId() ? 1 : 0);
+  n.textContent = total + (total === 1 ? ' conectado' : ' conectados');
+  n.parentElement.title = `${total} ${total === 1 ? 'persona conectada' : 'personas conectadas'} a Petalwave ahora (${named.length} con nombre) · clic: escuchar juntos`;
+}
 function lobbyHtml() {
-  const list = lobbyList();
-  const rooms = list.filter((x) => x.room).length;
-  const rows = list.map((x) => `<div class="lbrow"><span class="dot"></span><b style="color:${colorOf(x.name)}">${esc(x.name)}</b>${x.room
+  const { named, anon } = lobbyList();
+  const rooms = named.filter((x) => x.room).length;
+  const rows = named.map((x) => `<div class="lbrow"><span class="dot"></span><b style="color:${colorOf(x.name)}">${esc(x.name)}</b>${x.room
     ? `<span class="m">🌐 sala pública · ${x.room.n}/${x.room.max}</span><button class="cb" data-lbjoin="${esc(x.room.code)}"${x.room.n >= x.room.max ? ' disabled title="está llena"' : ''}>unirme</button>`
     : '<span class="m">conectado</span>'}</div>`).join('');
-  return `<div class="lbhd">🟢 conectados ahora: <b>${list.length}</b>${rooms ? ` · salas públicas: <b>${rooms}</b>` : ''}</div>` +
-    (rows || `<div class="m">${lobby.es ? 'por ahora no hay nadie más conectado' : 'buscando…'}</div>`);
+  const more = anon ? `<div class="lbrow"><span class="dot anon"></span><span class="m">👤 ${named.length ? 'y ' : ''}${anon} ${anon === 1 ? 'persona' : 'personas'}${named.length ? ' más' : ''} sin mostrar su nombre</span></div>` : '';
+  return `<div class="lbhd">🟢 conectados ahora: <b>${named.length + anon}</b>${rooms ? ` · salas públicas: <b>${rooms}</b>` : ''}</div>` +
+    ((rows + more) || `<div class="m">${lobby.es ? 'por ahora no hay nadie más conectado' : 'buscando…'}</div>`);
 }
 
 export async function openParty() {
@@ -653,7 +824,9 @@ export async function openParty() {
     title: '👥 escuchar juntos',
     html: `<p>Escuchen la misma música al mismo tiempo, cada uno en su casa, con chat.</p>
       <p class="m">El que crea la sala elige la música; los demás entran con el código (o desde la lista, si la sala es pública) y pueden pedir canciones. Cada uno la escucha desde YouTube Music en su Petalwave.</p>
-      <label class="lbon"><input type="checkbox" id="lbOn"${lobbyOn() ? ' checked' : ''} data-nofocus> aparecer como conectado <span class="m">(los que usan Petalwave ven tu nombre y tus salas públicas)</span></label>
+      <div class="lbnick" data-noenter>tu apodo <input id="lbNickIn" class="inp" maxlength="24" placeholder="¿cómo te ven los demás?" value="${esc(P.get('partyName') || '')}" data-nofocus><button class="cb" id="lbNickB">guardar</button></div>
+      <label class="lbon"><input type="checkbox" id="lbOn"${lobbyOn() ? ' checked' : ''} data-nofocus> mostrar mi nombre <span class="m">(los que usan Petalwave ven tu nombre y tus salas públicas)</span></label>
+      <label class="lbon" id="lbAnonRow"${lobbyOn() ? ' hidden' : ''}><input type="checkbox" id="lbAnon"${P.get('partyAnon') !== false ? ' checked' : ''} data-nofocus> contar como conectado sin mostrar mi nombre <span class="m">(solo suma uno al número de conectados)</span></label>
       <div class="lobby" id="lbBox">${lobbyHtml()}</div>
       <div class="cfrow"><span>tengo un código</span><input id="pcode" class="inp" style="width:130px;text-transform:uppercase" placeholder="ABCD-1234" maxlength="9" data-nofocus></div>
       <label class="lbon"><input type="checkbox" id="pPub"${P.get('partyPublic') === true ? ' checked' : ''} data-nofocus> crear la sala como <b>pública</b> <span class="m">(aparece en la lista; si no, es privada: solo con el código)</span></label>`,
@@ -666,9 +839,19 @@ export async function openParty() {
       lobby.views.add(view);
       const tick = setInterval(() => { if ($('#modal').hidden) { clearInterval(tick); lobby.views.delete(view); } else view(); }, 15000);
       box.querySelector('#lbOn').onchange = async (e) => {
-        if (e.target.checked) { if (!(await askName())) { e.target.checked = false; return; } P.set('partyOnline', true); startLobby(); toast('ahora aparecés como conectado'); }
-        else { P.set('partyOnline', false); stopBeating(); toast('ya no aparecés como conectado'); }
+        if (e.target.checked) {
+          if (!P.get('partyName') || nickIn.value.trim() !== P.get('partyName')) { if (!(await saveNick())) { e.target.checked = false; nickIn.focus(); return; } }
+          P.set('partyOnline', true); toast('ahora los demás ven tu nombre');
+        }
+        else { P.set('partyOnline', false); toast(P.get('partyAnon') !== false ? 'ahora contás como conectado, sin tu nombre' : 'ya no aparecés como conectado'); }
+        box.querySelector('#lbAnonRow').hidden = e.target.checked;
+        lobbyApply();
       };
+      const nickIn = box.querySelector('#lbNickIn');
+      const saveNick = async () => { const v = nickIn.value.trim(); if (!v) { toast('escribí un apodo'); return false; } return changeNick(v); };
+      box.querySelector('#lbNickB').onclick = saveNick;
+      nickIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveNick(); });
+      box.querySelector('#lbAnon').onchange = (e) => { P.set('partyAnon', e.target.checked); lobbyApply(); toast(e.target.checked ? 'contás como conectado, sin tu nombre' : 'ya no contás como conectado'); };
       box.querySelector('#lbBox').onclick = (e) => {
         const b = e.target.closest('[data-lbjoin]'); if (!b || b.disabled) return;
         box.dataset.pick = b.dataset.lbjoin; box.querySelector('.mact [data-i="3"]').click();
@@ -695,7 +878,18 @@ export function initParty() {
   const push = () => { if (!party || party.role !== 'host') return; clearTimeout(npT); npT = setTimeout(() => toAll(npMsg()), 300); };
   for (const ev of ['np', 'eng:state', 'eng:seek']) bus.on(ev, push);
   setInterval(() => { if (party && party.role === 'host' && !engine.paused) toAll(npMsg()); }, 5000);
-  addEventListener('beforeunload', () => { leaveParty(true); if (lobbyOn()) lobbyPost({ t: 'bye', uid: myUid() }); });
-  // si elegiste aparecer como conectado, se avisa desde que abrís Petalwave
-  if (lobbyOn()) setTimeout(startLobby, 4000);
+  addEventListener('beforeunload', () => { leaveParty(true); if (lobby.sentId) lobbyPost({ t: 'bye', uid: lobby.sentId }); });
+  // desde que abrís Petalwave contás como conectado (sin nombre, salvo que hayas elegido mostrarlo) y la barra de
+  // arriba muestra cuántos hay (al lado de yt-dlp · ffmpeg)
+  const deps = $('#tDeps');
+  if (deps && !$('#tOnline')) {
+    const b = document.createElement('button');
+    b.className = 'mod ico hide-m'; b.id = 'tOnline'; b.title = 'personas conectadas a Petalwave ahora · clic: escuchar juntos';
+    b.innerHTML = '<span class="odot"></span><span id="tOnlineN">…</span>';
+    b.onclick = () => openParty();
+    deps.after(b);
+  }
+  lobby.views.add(renderOnline);
+  setInterval(renderOnline, 30000);
+  setTimeout(() => startLobby(), 4000);
 }

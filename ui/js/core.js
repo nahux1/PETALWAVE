@@ -231,7 +231,7 @@ export function modal({ title, html, actions = [], onOpen, wide }) {
     const close = (v) => { m.hidden = true; document.removeEventListener('keydown', key, true); done(v); };
     const key = (e) => {
       if (e.key === 'Escape') { e.stopPropagation(); close(null); }
-      if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') { const p = actions.findIndex((a) => a.primary); if (p >= 0) { e.preventDefault(); e.stopPropagation(); box.querySelector(`[data-i="${p}"]`).click(); } }
+      if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && !(e.target.closest && e.target.closest('[data-noenter]'))) { const p = actions.findIndex((a) => a.primary); if (p >= 0) { e.preventDefault(); e.stopPropagation(); box.querySelector(`[data-i="${p}"]`).click(); } }
     };
     document.addEventListener('keydown', key, true);
     box.querySelectorAll('.mact button').forEach((b) => (b.onclick = async () => {
