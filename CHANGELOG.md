@@ -1,5 +1,12 @@
 # petalwave — registro de cambios
 
+## 2.27.1 — Juntos: escuchar lo que pone el anfitrión aunque sea un archivo de su PC
+- `ui/js/party.js` `follow`: si el aviso `np` llega sin `ytId` (archivo local sin etiqueta de YouTube, o una online vieja sin el campo), el invitado busca en YouTube Music `título + artista` (`lookup`, una vez por canción; elige la de duración parecida, ±8 s) y la reproduce. Radios y podcasts (`cast`) avisan que no se pueden compartir.
+- El anfitrión saca el `ytId` del id `yt_…` si falta.
+- Se compara por `ytId` (`isCur`): `start()` cambia la online por el archivo de la biblioteca y antes eso hacía que la canción se reiniciara cada 5 s.
+- Sincronización (`syncWhenLoaded`/`syncNow`) recién cuando el audio cargó (yt-dlp tarda unos segundos), con la posición corregida por el tiempo que pasó desde el aviso.
+- Android sin cambios (1.21.4).
+
 ## 2.27.0 — Petalwave para Linux
 - **Ventana de Linux con Electron** (`desktop/main.js`): arranca `server.js` con el propio Electron como Node (`ELECTRON_RUN_AS_NODE`), animación de entrada, vigía del servidor, una sola instancia, mini reproductor (pastilla/tarjeta, posiciones y arrastre), pantalla completa, bandeja, notificaciones, elegir carpeta, inicio de sesión en YouTube (cookies → `/api/cookies`) y me gusta de TikTok (`tiktok-preload.js` inyecta `ui/tiktok-page.js`). Corre por X11/XWayland para poder ubicar el mini reproductor. Puente `window.pwHost` (`preload.js`) con el mismo idioma de mensajes que WebView2; `core.js` y `tiktok-page.js` aceptan cualquiera de los dos.
 - **Datos fuera de la app** (`PW_HOME`): `data/`, `cookies.txt`, `sync*.txt`, `sync.json` y el fondo van a `~/.local/share/petalwave`; música a `xdg-user-dir MUSIC`/Petalwave, videos a `xdg-user-dir DOWNLOAD`. En Windows no cambia nada (HOME = carpeta de la app).
