@@ -52,13 +52,30 @@ export async function openUpdate() {
 function installApk(box) {
   const bar = box.querySelector('.upd-bar'); bar.hidden = false;
   const set = (pct, txt) => { bar.querySelector('i').style.width = pct + '%'; bar.querySelector('span').textContent = txt; };
+  const btns = [...box.querySelectorAll('.mact button')];
+  btns.forEach((b) => (b.disabled = true));   // un solo toque: dos instalaciones a la vez se cancelan entre sí
+  box.querySelector('.upd-alt')?.remove();
+  // si Android no la instala, se ofrece probar de nuevo o bajarla a mano desde el navegador
+  const alt = (txt) => {
+    btns.forEach((b) => (b.disabled = false));
+    const d = document.createElement('div'); d.className = 'upd-alt';
+    d.innerHTML = `<p>${esc(txt)}</p><div class="mact"><button class="cb" data-u="again">probar de nuevo</button><button class="go" data-u="manual">bajarla a mano</button></div>`;
+    d.querySelector('[data-u="again"]').onclick = () => installApk(box);
+    d.querySelector('[data-u="manual"]').onclick = () => {
+      const u = 'https://github.com/nahux1/PETALWAVE/releases/latest/download/Petalwave-android.apk';
+      if (window.PetalwaveNative && window.PetalwaveNative.open) window.PetalwaveNative.open(u); else window.open(u, '_blank');
+      toast('se abre la descarga en el navegador', { sub: 'cuando termine, tocá el archivo y después «Actualizar»: se instala encima sin borrar nada', ms: 7000 });
+    };
+    bar.after(d);
+  };
   set(0, 'descargando…');
   const off = bus.on('host:upd', (m) => {
     if (m.startsWith('progress:')) set(+m.slice(9), `descargando… ${m.slice(9)}%`);
-    else if (m === 'installing') set(100, 'verificado ✓ · abriendo el instalador de Android…');
-    else if (m === 'permiso') { set(0, 'Android pide permiso: activá "permitir de esta fuente", volvé y tocá "actualizar ahora" otra vez'); off(); }
+    else if (m === 'installing') set(100, 'verificado ✓ · abriendo el instalador de Android: tocá «Actualizar» y esperá ahí');
+    else if (m === 'permiso') { set(0, 'Android pide permiso: activá "permitir de esta fuente", volvé y tocá "actualizar ahora" otra vez'); btns.forEach((b) => (b.disabled = false)); off(); }
     else if (m === 'done') { set(100, 'actualizado ✓'); off(); }
-    else if (m.startsWith('error:')) { set(0, 'error: ' + m.slice(6)); off(); }
+    else if (m === 'aborted') { set(0, 'Android canceló la instalación'); alt('La ventana de Android se cerró antes de tocar «Actualizar» (por ejemplo, si tocaste atrás o cambiaste de app). Probá de nuevo y quedate en esa ventana hasta que termine, o bajala a mano.'); off(); }
+    else if (m.startsWith('error:')) { set(0, 'error: ' + m.slice(6)); alt('Si no se puede desde acá, bajala a mano: se instala encima y no se borra nada.'); off(); }
   });
   window.PetalwaveNative.installUpdate(info.apk.url, info.apk.sha256);
   return false;   // la ventana queda abierta mostrando el progreso

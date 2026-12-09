@@ -1,5 +1,11 @@
 # petalwave — registro de cambios
 
+## 2.27.6 — fondo de la sala para todos y actualizador de Android más firme (Android 1.21.8)
+- **Fondo de la sala** (`ui/js/party.js`): el anfitrión lo comparte (`{t:'bg', k, data}`; al crear la sala, al cambiarlo y en la bienvenida). Una imagen propia se achica con `imgData` (≤ 230 KB; un GIF grande va quieto). El invitado ve el de la sala o el suyo (`partyBgMine`, ⚙ → fondo); se valida con `BGS`/`okImg`.
+- **Actualizador de Android** (`Updater.kt`): ocupado desde la descarga hasta que Android responde (3 min de tope), descarta sesiones viejas (`abandonSession` + `mySessions`) antes de crear otra, y `STATUS_FAILURE_ABORTED` → `upd:aborted`. Antes, tocar dos veces "actualizar ahora" hacía que Android cancelara la primera (`INSTALL_FAILED_ABORTED`).
+- `ui/js/update.js` `installApk`: botones desactivados mientras instala; si Android cancela o falla, "probar de nuevo" o "bajarla a mano" (abre `Petalwave-android.apk` en el navegador).
+- Android 1.21.8.
+
 ## 2.27.5 — Juntos: conectados sin nombre, chat más grande y con fondo, apodo, avisos y pedidos privados (Android 1.21.7)
 - **Conectados sin nombre** (lobby): todo Petalwave abierto avisa `{t:'here', uid, anon:1}` con un id que cambia en cada arranque (opción `partyAnon`, prendida de fábrica); con `partyOnline` avisa con nombre. `lobbyApply()` despide el id anterior al cambiar de modo. La ventana muestra "y N personas más sin mostrar su nombre".
 - **Conectados en la barra de arriba** (`#tOnline`, al lado de `#tDeps`): total con vos incluido; clic abre Juntos. El lobby se escucha siempre (`startLobby` al iniciar).

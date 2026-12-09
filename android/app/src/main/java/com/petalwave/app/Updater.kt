@@ -16,12 +16,16 @@ import java.security.MessageDigest
 // Android además verifica que el APK esté firmado con la misma clave que el instalado (si no, no deja actualizar).
 object Updater {
     private val okHost = Regex("(^|\\.)github\\.com$|(^|\\.)githubusercontent\\.com$")
+    // ocupado desde que empieza a bajar hasta que Android responde (instalada, cancelada o error): dos instalaciones a
+    // la vez hacen que Android cancele la primera ("INSTALL_FAILED_ABORTED"). Si Android nunca responde, a los 3 minutos se libera
     @Volatile private var busy = false
+    @Volatile private var since = 0L
+    @Volatile private var sessionId = -1
     // solo se aceptan avisos del instalador mientras Petalwave espera SU instalación (la pantalla principal es pública)
     @Volatile private var waiting = false
 
     fun start(a: Activity, url: String, sha256: String, report: (String) -> Unit) {
-        if (busy) return report("error:ya se está actualizando")
+        if (busy && System.currentTimeMillis() - since < 180_000) return report("error:ya se está instalando: confirmá en la ventana de Android (o esperá unos minutos)")
         val u = try { URL(url) } catch (_: Exception) { return report("error:dirección inválida") }
         if (u.protocol != "https" || !okHost.containsMatchIn(u.host)) return report("error:la actualización solo se baja de GitHub")
         if (!Regex("^[a-f0-9]{64}$").matches(sha256)) return report("error:la actualización no trae verificación SHA-256")
@@ -32,7 +36,7 @@ object Updater {
             }
             return report("permiso")
         }
-        busy = true
+        busy = true; since = System.currentTimeMillis()
         Thread {
             try {
                 val dir = File(a.cacheDir, "update").apply { deleteRecursively(); mkdirs() }
@@ -56,20 +60,27 @@ object Updater {
                 report("installing")
                 // instalador de Android (sin pasar por el navegador ni por "Descargas")
                 val pi = a.packageManager.packageInstaller
+                // una instalación vieja que quedó colgada (ventana cerrada sin responder) se descarta antes de empezar otra
+                if (sessionId >= 0) { try { pi.abandonSession(sessionId) } catch (_: Exception) { } }
+                for (old in pi.mySessions) { try { pi.abandonSession(old.sessionId) } catch (_: Exception) { } }
                 val sid = pi.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL))
                 pi.openSession(sid).use { s ->
                     s.openWrite("petalwave", 0, f.length()).use { out -> f.inputStream().use { it.copyTo(out) }; s.fsync(out) }
                     val back = Intent(a, MainActivity::class.java).setAction("com.petalwave.app.INSTALL_STATUS")
                     val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT else PendingIntent.FLAG_UPDATE_CURRENT
                     waiting = true
+                    sessionId = sid
                     s.commit(PendingIntent.getActivity(a, 77, back, flags).intentSender)
                 }
                 f.delete()
             } catch (e: Exception) {
+                busy = false; waiting = false
                 report("error:" + (e.message ?: "no se pudo actualizar"))
-            } finally { busy = false }
+            }
         }.start()
     }
+
+    private fun done() { waiting = false; busy = false; sessionId = -1 }
 
     // el instalador avisa cómo fue: si hace falta que el usuario confirme, se abre la ventana de Android
     fun onStatus(a: Activity, i: Intent, report: (String) -> Unit) {
@@ -82,9 +93,11 @@ object Updater {
                 if (confirm != null && (confirm.action ?: "").startsWith("android.content.pm.action.CONFIRM_INSTALL"))
                     try { a.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { }
             }
-            PackageInstaller.STATUS_SUCCESS -> { waiting = false; report("done") }
+            PackageInstaller.STATUS_SUCCESS -> { done(); report("done") }
+            // la ventana de confirmación se cerró sin tocar "Actualizar" (atrás, otra app, otra instalación encima)
+            PackageInstaller.STATUS_FAILURE_ABORTED -> { done(); report("aborted") }
             -999 -> {}
-            else -> { waiting = false; report("error:" + (i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "Android no instaló la actualización")) }
+            else -> { done(); report("error:" + (i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "Android no instaló la actualización")) }
         }
     }
 }

@@ -68,6 +68,7 @@ export async function createParty(pub = false) {
   sysMsg(pub ? `sala pública creada: aparece en la lista de conectados de Petalwave (código ${code})` : `sala privada creada: pasales el código ${code} a tus amigos`);
   if (pub) { if (P.get('partyOnline') !== true) P.set('partyOnline', true); lobbyApply(); }
   lobbySoon();
+  shareBg(false);
   toast('👥 sala creada', { sub: 'código ' + code + ' · lo que pongas lo escuchan todos', ms: 4000 });
 }
 
@@ -116,7 +117,7 @@ function wire(id, peer) {
   ch.onopen = () => {
     if (!party) return;
     if (party.role === 'guest') { send(ch, { t: 'join', name: party.name }); party.es && party.es.close(); party.es = null; sysMsg('conectado a la sala ✓ · el anfitrión elige la música'); }
-    else { party.members.set(id, peer.name); send(ch, { t: 'welcome', members: [...party.members.values()], chat: party.chat.slice(-30).map((x) => (x.img ? { who: x.who, text: '🖼 imagen' } : x)) }); send(ch, { t: 'reqs', on: P.get('partyReqs') !== false }); hostNp(ch); broadcastMembers(); sysMsg(peer.name + ' entró', true); }
+    else { party.members.set(id, peer.name); send(ch, { t: 'welcome', members: [...party.members.values()], chat: party.chat.slice(-30).map((x) => (x.img ? { who: x.who, text: '🖼 imagen' } : x)) }); send(ch, { t: 'reqs', on: P.get('partyReqs') !== false }); if (party.roomBg && party.roomBg.k !== 'none') send(ch, { t: 'bg', ...party.roomBg }); hostNp(ch); broadcastMembers(); sysMsg(peer.name + ' entró', true); }
     renderPanel();
   };
   ch.onclose = () => { if (party && party.role === 'host') dropPeer(id); else if (party) { toast('se cerró la sala', { kind: 'warn' }); leaveParty(true); } };
@@ -192,6 +193,13 @@ async function onPeer(id, peer, m) {
     else if (m.who !== party.name) notify(img ? 'img' : 'msg', m.who, img ? 'mandó una imagen' : m.text);
   }
   if (m.t === 'reqs') { party.reqsOff = m.on === false; renderPanel(); }
+  if (m.t === 'bg') {
+    const k = String(m.k || ''), first = !party.roomBg;
+    if (k === 'img' ? !okImg(m.data) : !BGS[k]) return;
+    party.roomBg = k === 'img' ? { k, data: m.data } : { k };
+    const el = $('#party'); if (el) applyBg(el);
+    if (!first) sysMsg('🎨 el anfitrión cambió el fondo de la sala' + (P.get('partyBgMine') === true ? ' (estás viendo el tuyo: ⚙ → fondo)' : ''));
+  }
   if (m.t === 'np') follow(m);
   if (m.t === 'kicked') {
     toast(m.ban ? 'el anfitrión te bloqueó de la sala' : 'el anfitrión te sacó de la sala', { kind: 'warn', sub: m.ban ? 'no podés volver a entrar a esta sala' : 'podés volver a entrar con el código' });
@@ -599,11 +607,14 @@ function sizePanel(el) {
 // animados (CSS) o una imagen/GIF tuya; es solo tuyo (no se manda a los demás) y queda guardado en esta PC
 const BGS = { none: 'sin fondo', aurora: 'aurora', atardecer: 'atardecer', galaxia: 'galaxia', petalos: 'pétalos', ondas: 'ondas' };
 const BG_MAX = 2.5 * 1024 * 1024;
+// el anfitrión comparte el fondo con la sala; cada invitado ve el de la sala o, si lo elige (partyBgMine), el suyo
+const roomBgOn = () => party && party.role === 'guest' && party.roomBg && P.get('partyBgMine') !== true;
 function applyBg(el) {
   const bg = el.querySelector('.pbg'); if (!bg) return;
-  const k = P.get('partyBg') || 'none';
+  const room = roomBgOn() ? party.roomBg : null;
+  const k = room ? room.k : (P.get('partyBg') || 'none');
   bg.className = 'pbg' + (k !== 'none' && k !== 'img' ? ' bg-' + k : '');
-  const img = k === 'img' ? local.get('pw-party-bg', '') : '';
+  const img = k === 'img' ? (room ? room.data : local.get('pw-party-bg', '')) : '';
   bg.style.backgroundImage = img && /^data:image\/(png|jpeg|webp|gif);base64,/.test(img) ? `url("${img}")` : '';
   el.classList.toggle('hasbg', k !== 'none');
 }
@@ -623,12 +634,38 @@ async function pickBg() {
     if (d.length > BG_MAX) return toast('la imagen es muy pesada', { sub: 'los GIF pueden pesar hasta 1,8 MB', kind: 'warn' });
     local.set('pw-party-bg', d);
     if (local.get('pw-party-bg', '') !== d) return toast('no hay lugar para guardar esa imagen', { sub: 'probá con una más chica', kind: 'warn' });
-    P.set('partyBg', 'img'); const el = $('#party'); if (el) applyBg(el);
+    P.set('partyBg', 'img'); if (party && party.role === 'guest') P.set('partyBgMine', true);
+    const el = $('#party'); if (el) applyBg(el);
     toast('fondo del chat cambiado');
+    shareBg(true);
   };
   inp.click();
 }
-function setBg(k) { P.set('partyBg', k); const el = $('#party'); if (el) applyBg(el); }
+function setBg(k) {
+  P.set('partyBg', k);
+  if (party && party.role === 'guest') P.set('partyBgMine', true);   // elegir uno propio = ver el tuyo
+  const el = $('#party'); if (el) applyBg(el);
+  shareBg(true);
+}
+// anfitrión: arma el fondo que ve la sala (una imagen propia va achicada, para que entre en un mensaje) y lo manda
+async function roomBgNow() {
+  const k = P.get('partyBg') || 'none';
+  if (k !== 'img') return { k: BGS[k] ? k : 'none' };
+  const d = local.get('pw-party-bg', '');
+  if (okImg(d)) return { k: 'img', data: d };
+  try {
+    const m = /^data:(image\/[\w+.-]+);base64,(.+)$/.exec(d || ''); if (!m) return { k: 'none' };
+    const file = new File([unb64(m[2])], 'fondo', { type: m[1] === 'image/gif' ? 'image/png' : m[1] });   // un GIF grande va quieto
+    return { k: 'img', data: await imgData(file) };
+  } catch { return { k: 'none' }; }
+}
+async function shareBg(changed) {
+  if (!party || party.role !== 'host') return;
+  party.roomBg = await roomBgNow();
+  toAll({ t: 'bg', ...party.roomBg });
+  if (changed) sysMsg('🎨 cambiaste el fondo de la sala: lo ven todos', false);
+}
+function setBgMine(mine) { P.set('partyBgMine', mine); const el = $('#party'); if (el) applyBg(el); }
 
 // ---------- apodo ----------
 // tu nombre en las salas es un apodo: lo cambiás cuando quieras (también con la sala abierta)
@@ -655,7 +692,11 @@ function chatMenu(x, y) {
   const bg = P.get('partyBg') || 'none', snd = P.get('partySounds') !== false;
   ctxMenu(x, y, [
     { label: '✏️ cambiar mi apodo (' + (P.get('partyName') || '—') + ')', fn: changeNick },
-    { label: '🎨 fondo del chat', sub: () => [
+    party && party.role === 'guest' && party.roomBg && { label: '🖼 fondo: ' + (P.get('partyBgMine') === true ? 'el mío' : 'el de la sala'), sub: () => [
+      { label: (P.get('partyBgMine') !== true ? '● ' : '○ ') + 'el de la sala (lo elige el anfitrión)', fn: () => setBgMine(false) },
+      { label: (P.get('partyBgMine') === true ? '● ' : '○ ') + 'el mío', fn: () => setBgMine(true) },
+    ] },
+    { label: party && party.role === 'host' ? '🎨 fondo de la sala (lo ven todos)' : party && party.roomBg ? '🎨 mi fondo' : '🎨 fondo del chat', sub: () => [
       ...Object.entries(BGS).map(([k, v]) => ({ label: (bg === k ? '● ' : '○ ') + v, fn: () => setBg(k) })),
       { sep: true },
       { label: (bg === 'img' ? '● ' : '○ ') + 'imagen o GIF tuyo…', fn: pickBg },

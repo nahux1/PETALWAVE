@@ -1384,3 +1384,4 @@ body.karaoke .fright .ln.past{opacity:.25}
 .dna-k{display:flex;align-items:baseline;gap:8px;padding:4px 0}.dna-k b{font-size:17px;color:var(--fg);min-width:78px}.dna-k span{color:var(--dim);font-size:12px}
 .dna-hours{display:flex;align-items:flex-end;gap:2px;height:56px}.dna-hours i{flex:1;background:linear-gradient(180deg,var(--ac),var(--ac3,var(--ac2)));border-radius:2px 2px 0 0;opacity:.85}
 .dna-hl{display:flex;justify-content:space-between;color:var(--dim);font-size:10px;margin-top:3px}
+.upd-alt{margin-top:10px;padding:10px;border:1px solid var(--bd);border-radius:var(--r-sm);background:color-mix(in srgb,var(--ac) 8%,transparent)}.upd-alt p{margin:0 0 8px}.upd-alt .mact{justify-content:flex-end}
