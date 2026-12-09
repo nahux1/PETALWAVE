@@ -3,7 +3,7 @@
 // - las PCs/celulares se conectan directo entre sí (WebRTC). Para presentarse usan ntfy.sh (servicio gratis de
 //   mensajes), con los mensajes cifrados (AES-GCM) con el código de la sala: ntfy no puede leer nada.
 // - cada uno escucha la canción desde YouTube Music en su propio Petalwave (no se reenvía audio).
-import { P, api, bus, toast, modal, esc, prompt2, $ } from './core.js';
+import { P, api, bus, toast, modal, esc, prompt2, $, isRemote, isCast } from './core.js';
 import { T, remoteTrack } from './data.js';
 import { engine } from './audio.js';
 import * as player from './player.js';
@@ -144,21 +144,78 @@ async function onPeer(id, peer, m) {
 function npMsg() {
   const t = player.current();
   if (!t) return { t: 'np', ytId: '' };
-  return { t: 'np', ytId: t.ytId || '', title: t.title, artist: t.artist || '', dur: t.duration || engine.duration || 0, pos: engine.time || 0, playing: !engine.paused };
+  // las online guardadas de antes pueden no tener ytId: sale del id (yt_XXXXXXXXXXX)
+  const ytId = t.ytId || (isRemote(t.id) ? t.id.slice(3) : '');
+  return { t: 'np', ytId, cast: isCast(t.id), title: t.title, artist: t.artist || '', dur: t.duration || engine.duration || 0, pos: engine.time || 0, playing: !engine.paused };
 }
 const hostNp = (ch) => send(ch, npMsg());
+
+// canciones del anfitrión sin ytId (archivos de su PC sin la etiqueta de YouTube): se buscan en YouTube Music
+// por título y artista, una sola vez por canción
+const found = new Map();   // «título — artista» → Promise<videoId | ''>
+function lookup(m) {
+  const k = (m.title + ' — ' + (m.artist || '')).toLowerCase();
+  if (!found.has(k)) {
+    found.set(k, (async () => {
+      try {
+        const j = await api.get('/api/ytm/search?filter=songs&q=' + encodeURIComponent((m.title + ' ' + (m.artist || '')).trim()));
+        const its = (j.items || []).filter((x) => x.videoId);
+        // la de duración parecida (la misma versión), si no la primera
+        const it = its.find((x) => m.dur && x.duration && Math.abs(x.duration - m.dur) <= 8) || its[0];
+        if (!it) return '';
+        if (!T('yt_' + it.videoId)) remoteTrack(it);
+        return it.videoId;
+      } catch { found.delete(k); return ''; }   // sin conexión: se vuelve a probar con el próximo aviso
+    })());
+    if (found.size > 200) found.delete(found.keys().next().value);
+  }
+  return found.get(k);
+}
+
+// ¿lo que suena acá es esa canción? (start() cambia la online por el archivo si la tenés en la biblioteca)
+const isCur = (yt) => { const c = player.current(); return !!c && (c.id === 'yt_' + yt || c.ytId === yt); };
+// la canción ya cargó lo suficiente como para poder adelantarla
+const loaded = () => !!(engine.active && engine.active.el && engine.active.el.readyState >= 1 && isFinite(engine.active.el.duration));
+let last = null;        // último aviso del anfitrión: { m, yt, at }
+let following = 0;      // para que una búsqueda vieja no pise un aviso nuevo
+let syncT = 0;
+const want = () => (last.m.pos || 0) + 0.4 + (last.m.playing ? (Date.now() - last.at) / 1000 : 0);   // + lo que tardó el mensaje
+function syncNow() {
+  if (!party || !last || !isCur(last.yt)) return;
+  if (last.m.playing === engine.paused) player.toggle();
+  if (last.m.playing && Math.abs(engine.time - want()) > 2.5) engine.seek(want());
+}
+// al cambiar de canción: esperar a que cargue (yt-dlp tarda unos segundos la primera vez) y recién ahí sincronizar
+function syncWhenLoaded() {
+  clearInterval(syncT);
+  const t0 = Date.now();
+  syncT = setInterval(() => {
+    if (!party || !last || !isCur(last.yt) || Date.now() - t0 > 30000) return clearInterval(syncT);
+    if (!loaded()) return;
+    clearInterval(syncT);
+    syncNow();
+  }, 300);
+}
+
 let warnedLocal = '';
 async function follow(m) {
+  const seq = ++following, at = Date.now();
   party.npText = m.title ? `♪ ${m.title} — ${m.artist}` : 'el anfitrión no está reproduciendo nada';
   const box = $('#partyNp'); if (box) box.textContent = party.npText;
-  if (!m.ytId) { if (m.title && warnedLocal !== m.title) { warnedLocal = m.title; toast('el anfitrión puso un archivo de su PC', { sub: '«' + m.title + '» no está en YouTube Music: no se puede escuchar juntos', kind: 'warn' }); } return; }
-  const id = 'yt_' + m.ytId;
-  if (!T(id)) remoteTrack({ videoId: m.ytId, title: m.title, artists: [m.artist], duration: m.dur });
-  const cur = player.current();
-  const want = (m.pos || 0) + 0.4;   // un poquito más por lo que tarda el mensaje
-  if (!cur || cur.id !== id) { player.playList([id], 0); setTimeout(() => { if (Math.abs(engine.time - want) > 2) engine.seek(want + 1.5); if (!m.playing && !engine.paused) player.toggle(); }, 1500); return; }
-  if (m.playing === engine.paused) player.toggle();
-  if (m.playing && Math.abs(engine.time - want) > 2.5) engine.seek(want);
+  if (!m.title && !m.ytId) return;
+  const warn = (sub) => { if (warnedLocal !== m.title) { warnedLocal = m.title; toast('no se puede escuchar esta juntos', { sub, kind: 'warn' }); } };
+  if (m.cast) return warn('«' + m.title + '» es una radio o un podcast del anfitrión');
+  let yt = m.ytId;
+  if (!yt) {
+    yt = await lookup(m);
+    if (seq !== following || !party) return;
+    if (!yt) return warn('«' + m.title + '» es un archivo de la PC del anfitrión y no la encontré en YouTube Music');
+  }
+  const id = 'yt_' + yt;
+  if (!T(id)) remoteTrack({ videoId: yt, title: m.title, artists: [m.artist], duration: m.dur });
+  last = { m, yt, at };
+  if (!isCur(yt)) { player.playList([id], 0); syncWhenLoaded(); return; }
+  if (loaded()) syncNow();   // si todavía está cargando, la sincroniza syncWhenLoaded
 }
 
 function chat(who, text, relay) {
@@ -194,7 +251,7 @@ export function leaveParty(quiet) {
   if (party.role === 'host') toAll({ t: 'chat', who: '', text: 'el anfitrión cerró la sala', sys: true });
   for (const p of party.peers.values()) { try { p.ch && p.ch.close(); } catch {} try { p.pc.close(); } catch {} }
   try { party.es && party.es.close(); } catch {}
-  party = null;
+  party = null; last = null; clearInterval(syncT);
   renderPanel();
   if (!quiet) toast('saliste de la sala');
 }
