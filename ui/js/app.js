@@ -38,6 +38,12 @@ import { initGsearch, open as openSearch } from './gsearch.js';
 import { initCfgNav, showCfgSection } from './cfgnav.js';
 import { initFiestas } from './fiestas.js';
 import { initCumple } from './cumple.js';
+import { initSfx, openSfx } from './sfx.js';
+import { initThemeCodes } from './themecode.js';
+import { initHomeCards } from './homecards.js';
+import { initMemories } from './memories.js';
+import { initGifts } from './gifts.js';
+import { initWeather } from './weather.js';
 import { listen as listenSong, initRecognize } from './recognize.js';
 import { initComfort, toggleCar } from './comfort.js';
 import { applyCustom, C, setC, FULL_BG, FULL_VIZ, cyclePerf } from './custom.js';
@@ -153,7 +159,7 @@ const ACTIONS = {
   fwd: () => player.seekBy(10), back: () => player.seekBy(-10), fwdLong: () => player.seekBy(30), backLong: () => player.seekBy(-30),
   shuffle: () => player.toggleShuffle(), repeat: () => player.toggleRepeat(),
   mute: () => player.toggleMute(), volUp: () => player.setVol(P.get('vol').master + 0.05), volDown: () => player.setVol(P.get('vol').master - 0.05),
-  vol: () => toggleVolPop(), eq: () => openEq(), radio: () => player.radio(), like: () => likeCurrent(),
+  vol: () => toggleVolPop(), eq: () => openEq(), sfx: () => openSfx($('[data-act="sfx"]')), radio: () => player.radio(), like: () => likeCurrent(),
   dislike: () => { const t = player.current(); if (!t) return; nope(t); toast('anotado: menos de esto', { sub: 'tus recomendaciones se ajustan' }); player.next(); },
   sleep: () => {
     const b = $('[data-act="sleep"]').getBoundingClientRect();
@@ -427,6 +433,9 @@ async function boot() {
   applyCustom();
   initFiestas();
   initCumple();
+  initSfx();
+  initThemeCodes();
+  initHomeCards(); initMemories(); initGifts(); initWeather();
   bus.on('custom', debounce(() => renderLib(), 150));
   initLibrary();
   initSide();

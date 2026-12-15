@@ -6,7 +6,7 @@ import { $, norm, P } from './core.js';
 
 const CATS = [
   { id: 'basic', icon: 'i-sparkle', name: 'lo básico', sub: 'interfaz cómoda, tu cumple, idioma y tema', match: ['interfaz', 'tu cumpleanos', 'idioma', 'tema'] },
-  { id: 'look', icon: 'i-brush', name: 'apariencia', sub: 'diseño, colores, fondos, efectos y fiestas', match: ['presets de diseno', 'mis temas', 'diseno', 'fondo de pantalla', 'fondo animado', 'fondo', 'efectos con la musica', 'que se muestra', 'fiestas'] },
+  { id: 'look', icon: 'i-brush', name: 'apariencia', sub: 'diseño, colores, fondos, efectos y fiestas', match: ['presets de diseno', 'mis temas', 'diseno', 'fondo de pantalla', 'fondo animado', 'fondo', 'efectos con la musica', 'que se muestra', 'fiestas', 'galeria de temas'] },
   { id: 'player', icon: 'i-eq', name: 'reproductor y pantallas', sub: 'reproductor, mini, pantalla completa, visualizador', match: ['reproductor', 'mini reproductor', 'pantalla completa', 'visualizador', 'estilo del visualizador'] },
   { id: 'play', icon: 'i-play', name: 'reproducción', sub: 'fundido, modo DJ, letras y alarma', match: ['reproduccion', 'letras', 'alarma'] },
   { id: 'lib', icon: 'i-folder', name: 'biblioteca y descargas', sub: 'carpetas, descargas y sin internet', match: ['biblioteca', 'descargas', 'sin internet'] },
@@ -20,7 +20,7 @@ const NARROW = 760;
 const ico = (id) => `<svg class="i cfi"><use href="#${id}"/></svg>`;
 const SEC_ICON = {
   'interfaz': 'i-wand', 'tu cumpleanos': 'i-cake', 'idioma language': 'i-globe', 'tema': 'i-theme', 'fiestas': 'i-snow',
-  'presets de diseno': 'i-sparkle', 'mis temas': 'i-brush', 'diseno': 'i-layout', 'reproductor': 'i-music', 'que se muestra': 'i-eye',
+  'presets de diseno': 'i-sparkle', 'galeria de temas': 'i-image', 'mis temas': 'i-brush', 'diseno': 'i-layout', 'reproductor': 'i-music', 'que se muestra': 'i-eye',
   'estilo del visualizador': 'i-viz', 'fondo de pantalla': 'i-wall', 'mini reproductor': 'i-mini', 'fondo': 'i-image',
   'pantalla completa': 'i-full', 'efectos con la musica': 'i-pulse', 'fondo animado': 'i-waves', 'cuentas': 'i-user',
   'reproduccion': 'i-play', 'visualizador': 'i-viz', 'biblioteca': 'i-folder', 'descargas': 'i-dl', 'sin internet': 'i-plane',

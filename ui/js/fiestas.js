@@ -11,6 +11,7 @@ export function season(d = new Date()) {
   const m = d.getMonth(), day = d.getDate();
   if (m === 11 && day >= 8 && day <= 25) return 'xmas';
   if ((m === 11 && day >= 26) || (m === 0 && day <= 6)) return 'ny';
+  if (m === 1 && day >= 7 && day <= 14) return 'love';   // San Valentín: la semana antes y el 14
   return null;
 }
 const enabled = () => P.get('fiestas') !== false;
@@ -19,6 +20,7 @@ export function specialDay(d = new Date()) {
   const m = d.getMonth(), day = d.getDate();
   if (m === 11 && (day === 24 || day === 25)) return 'xmas';
   if ((m === 11 && day === 31) || (m === 0 && day === 1)) return 'ny';
+  if (m === 1 && day === 14) return 'love';   // el 14 de febrero caen corazones en vez de nieve
   return null;
 }
 // la sala de Juntos puede pedir nieve (fondo sincronizado del anfitrión en un día especial)
@@ -35,6 +37,7 @@ const dprCap = () => Math.min(devicePixelRatio || 1, isAndroid ? 1.25 : 1.5);
 let snow = null;
 function startSnow() {
   if (snow || calm()) return;
+  const hearts = specialDay() === 'love';
   const cv = document.createElement('canvas');
   cv.id = 'fxSnow'; cv.setAttribute('aria-hidden', 'true');
   document.body.appendChild(cv);
@@ -52,11 +55,14 @@ function startSnow() {
     drawn = t;
     const dt = Math.min(0.05, (t - (last || t)) / 1000); last = t;
     ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = '#fff';
+    ctx.fillStyle = hearts ? '#ff6b8b' : '#fff';
     for (const f of flakes) {
       f.y += f.v * dt; f.w += dt * 0.9; f.x += Math.sin(f.w) * 12 * dt;
       if (f.y > H + 6) Object.assign(f, flake(true));
-      ctx.globalAlpha = f.o; ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = f.o; ctx.beginPath();
+      if (hearts) { const r = f.r * 2.2, x = f.x, y = f.y; ctx.moveTo(x, y + r * 0.35); ctx.bezierCurveTo(x - r, y - r * 0.45, x - r * 0.45, y - r * 1.1, x, y - r * 0.4); ctx.bezierCurveTo(x + r * 0.45, y - r * 1.1, x + r, y - r * 0.45, x, y + r * 0.35); }
+      else ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+      ctx.fill();
     }
   };
   // en segundo plano (minimizado, bandeja, otra app en el celular) no se dibuja nada
@@ -131,6 +137,12 @@ export function countdown(now = new Date()) {
     }
     return { title: `🎆 ¡feliz ${now.getFullYear()}!`, line: 'que este año suene lindo' };
   }
+  if (s === 'love') {
+    const days = 14 - now.getDate();
+    if (days > 1) return { title: '💘 se viene San Valentín', line: `faltan ${days} días · preparale una dedicatoria con su canción` };
+    if (days === 1) return { title: '💘 mañana es San Valentín', line: 'una carta con una canción, que le llegue a la mañana' };
+    return { title: '💘 feliz San Valentín', line: 'dedicale una canción a quien quieras: le llega como carta' };
+  }
   return null;
 }
 
@@ -141,18 +153,20 @@ function banner() {
   el.className = 'fiestas-card ' + s + (c.big ? ' big' : '');
   el.innerHTML = `<div class="fz-txt"><b class="fz-t">${c.title}</b><span class="fz-l">${c.line}</span></div>
     <div class="fz-act">
-      <button type="button" class="cb" data-fz="music">${s === 'xmas' ? '🎶 música navideña' : '🎶 música para recibir el año'}</button>
-      <button type="button" class="cb" data-fz="year">✨ tu año en Petalwave</button>
+      ${s === 'love' ? '<button type="button" class="go" data-fz="love">💌 dedicar una canción</button>' : ''}
+      <button type="button" class="cb" data-fz="music">${s === 'xmas' ? '🎶 música navideña' : s === 'love' ? '🎶 canciones de amor' : '🎶 música para recibir el año'}</button>
+      ${s === 'love' ? '' : '<button type="button" class="cb" data-fz="year">✨ tu año en Petalwave</button>'}
       <button type="button" class="cb fz-x" data-fz="off" title="sacar la decoración de fiestas (se vuelve a poner en Ajustes → Apariencia)">✕</button>
     </div>`;
   el.onclick = async (e) => {
     const b = e.target.closest('[data-fz]'); if (!b) return;
     const a = b.dataset.fz;
     if (a === 'year') return import('./wrapped.js').then((m) => m.showYear());
+    if (a === 'love') return import('./gifts.js').then((m) => m.sendGift({ kind: 'love' }));
     if (a === 'off') { P.set('fiestas', false); bus.emit('prefs', 'fiestas'); toast('decoración de fiestas apagada', { sub: 'se vuelve a poner en ajustes → apariencia', ms: 3500 }); return; }
     if (a === 'music') {
       const g = await import('./gsearch.js'); g.open();
-      const inp = $('#gsQ'); if (inp) { inp.value = s === 'xmas' ? 'música navideña' : 'canciones año nuevo fiesta'; inp.dispatchEvent(new Event('input')); }
+      const inp = $('#gsQ'); if (inp) { inp.value = s === 'xmas' ? 'música navideña' : s === 'love' ? 'canciones de amor romanticas' : 'canciones año nuevo fiesta'; inp.dispatchEvent(new Event('input')); }
     }
   };
   return el;
@@ -210,6 +224,6 @@ export function initFiestas() {
   const s = season(), key = s && s + new Date().getFullYear() + (s === 'ny' && new Date().getMonth() === 0 ? '-' : '');
   if (s && enabled() && P.get('fiestasHi') !== key) setTimeout(() => {
     P.set('fiestasHi', key);
-    toast(s === 'xmas' ? '🎄 Petalwave se vistió de fiesta' : '🥂 Petalwave te desea un feliz año nuevo', { sub: 'cuenta regresiva, música para la ocasión y nieve el 24-25 y el 31-1 · se apaga en ajustes → apariencia', ms: 7000 });
+    toast(s === 'xmas' ? '🎄 Petalwave se vistió de fiesta' : s === 'love' ? '💘 se viene San Valentín' : '🥂 Petalwave te desea un feliz año nuevo', { sub: s === 'love' ? 'dedicale una canción a quien quieras: le llega como carta 💌 · se apaga en ajustes → apariencia' : 'cuenta regresiva, música para la ocasión y nieve el 24-25 y el 31-1 · se apaga en ajustes → apariencia', ms: 7000 });
   }, 4000);
 }

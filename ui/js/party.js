@@ -8,6 +8,9 @@ import { T, remoteTrack, plOp } from './data.js';
 import { fireworks, countdown, season, specialDay, setRoomSnow } from './fiestas.js';
 import { setFxOverride, currentFx } from './bgfx.js';
 import { REACTS, PICKER, icon, emojify, plain } from './pwemoji.js';
+import { lockSfx } from './sfx.js';
+import { myPk } from './gifts.js';
+import { addCard, paintCards } from './homecards.js';
 import { engine } from './audio.js';
 import * as player from './player.js';
 
@@ -99,6 +102,7 @@ export async function joinParty(code) {
   code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^(.{4})/, '$1-');
   if (code.length !== 9) return toast('el código tiene 8 letras y números (como ABCD-1234)', { kind: 'warn' });
   const name = await askName(); if (!name) return;
+  lockSfx(true);
   party = { role: 'guest', code, me: 'g' + rid(), name, peers: new Map(), members: new Map(), chat: [], ...extrasInit(), ...(await derive(code)) };
   const pc = new RTCPeerConnection({ iceServers: ICE });
   const host = { pc, ch: pc.createDataChannel('party', { ordered: true }), name: 'anfitrión' };
@@ -511,7 +515,8 @@ export function leaveParty(quiet) {
   if (wasHost && party.rate && party.rate.on) endRating(true);
   setKaraoke(false); setGuessMode(false);
   party = null; hostTrack = '';
-  applyScene(); last = null; clearInterval(syncT);
+  applyScene();
+  lockSfx(false); last = null; clearInterval(syncT);
   if (wasPublic) lobbySoon();
   renderPanel();
   if (!quiet) toast(wasHost ? 'cerraste la sala' : 'saliste de la sala');
@@ -861,7 +866,7 @@ async function lobbyBeat() {
   clearTimeout(lobby.soonT); lobby.soonT = 0;
   const id = beatId(); if (!id) return;
   lobby.lastBeat = Date.now(); lobby.sentId = id;
-  await lobbyPost(lobbyOn() ? { t: 'here', uid: id, name: P.get('partyName'), room: myRoom() } : { t: 'here', uid: id, anon: 1 });
+  await lobbyPost(lobbyOn() ? { t: 'here', uid: id, name: P.get('partyName'), room: myRoom(), pk: await myPk().catch(() => ''), np: myNp() } : { t: 'here', uid: id, anon: 1 });
 }
 // algo cambió (sala nueva, alguien entró): se avisa pronto, pero nunca más de una vez cada 20 s
 function lobbySoon() {
@@ -892,7 +897,8 @@ async function startLobby() {
         if (o.anon) lobby.people.set(o.uid, { anon: true, at });
         else if (typeof o.name === 'string' && o.name.trim()) {
           const r = o.room && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(o.room.code || '') ? { code: o.room.code, n: Math.max(1, Math.min(13, +o.room.n || 1)), max: 13 } : null;
-          lobby.people.set(o.uid, { name: o.name.trim().slice(0, 24), room: r, at });
+          const np = o.np && /^[\w-]{11}$/.test(o.np.v || '') ? { v: o.np.v, ti: String(o.np.ti || '').slice(0, 80), a: String(o.np.a || '').slice(0, 60) } : null;
+          lobby.people.set(o.uid, { name: o.name.trim().slice(0, 24), room: r, at, pk: typeof o.pk === 'string' && /^[\w-]{86,90}$/.test(o.pk) ? o.pk : '', np });
         }
       }
       lobbyViews();
@@ -913,12 +919,38 @@ function renderOnline() {
   n.textContent = total + (total === 1 ? ' conectado' : ' conectados');
   n.parentElement.title = `${total} ${total === 1 ? 'persona conectada' : 'personas conectadas'} a Petalwave ahora (${named.length} con nombre) · clic: escuchar juntos`;
 }
+// --- 7. qué escuchan tus amigos: si aparecés con tu nombre, se cuenta lo que suena (se puede apagar) ---
+function myNp() {
+  if (P.get('shareNp') === false) return null;
+  const t = player.current(); if (!t || !t.ytId || engine.paused) return null;
+  return { v: t.ytId, ti: String(t.title || '').slice(0, 80), a: String(t.artist || '').slice(0, 60) };
+}
+// al cambiar de canción se avisa, pero como mucho una vez cada 90 s (ntfy.sh limita los mensajes por día)
+let npAt = 0, npT = 0;
+function npSoon() {
+  if (!lobbyOn() || P.get('shareNp') === false) return;
+  clearTimeout(npT);
+  npT = setTimeout(() => { npAt = Date.now(); lobbyBeat(); }, Math.max(4000, 90e3 - (Date.now() - npAt)));
+}
+bus.on('np', npSoon);
+function listenWith(x) {
+  if (!x || !x.np) return;
+  if (x.room) { $('#modal').click(); setTimeout(() => joinParty(x.room.code), 60); return; }
+  const id = 'yt_' + x.np.v;
+  if (!T(id)) remoteTrack({ videoId: x.np.v, title: x.np.ti, artists: [x.np.a] });
+  player.playList([id], 0);
+  toast(`🎵 escuchando lo mismo que ${x.name}`, { sub: x.np.ti });
+}
+export const lobbyPeople = () => lobbyList().named.map((x) => ({ name: x.name, pk: x.pk, np: x.np, room: x.room }));
+export const friendsNow = () => lobbyList().named.filter((x) => x.np);
+export { listenWith };
+
 function lobbyHtml() {
   const { named, anon } = lobbyList();
   const rooms = named.filter((x) => x.room).length;
   const rows = named.map((x) => `<div class="lbrow"><span class="dot"></span><b style="color:${colorOf(x.name)}">${esc(x.name)}</b>${x.room
     ? `<span class="m">🌐 sala pública · ${x.room.n}/${x.room.max}</span><button class="cb" data-lbjoin="${esc(x.room.code)}"${x.room.n >= x.room.max ? ' disabled title="está llena"' : ''}>unirme</button>`
-    : '<span class="m">conectado</span>'}</div>`).join('');
+    : x.np ? `<span class="m" title="${esc(x.np.ti + ' — ' + x.np.a)}">🎵 ${esc(x.np.ti)}</span><button class="cb" data-lbnp="${esc(x.np.v)}" title="escuchar lo mismo">▶</button>` : '<span class="m">conectado</span>'}${x.pk ? `<button class="ico" data-lbgift="${esc(x.name)}" title="regalarle una canción">🎁</button>` : ''}</div>`).join('');
   const more = anon ? `<div class="lbrow"><span class="dot anon"></span><span class="m">👤 ${named.length ? 'y ' : ''}${anon} ${anon === 1 ? 'persona' : 'personas'}${named.length ? ' más' : ''} sin mostrar su nombre</span></div>` : '';
   return `<div class="lbhd">🟢 conectados ahora: <b>${named.length + anon}</b>${rooms ? ` · salas públicas: <b>${rooms}</b>` : ''}</div>` +
     ((rows + more) || `<div class="m">${lobby.es ? 'por ahora no hay nadie más conectado' : 'buscando…'}</div>`);
@@ -934,6 +966,7 @@ export async function openParty() {
       <p class="m">El que crea la sala elige la música; los demás entran con el código (o desde la lista, si la sala es pública) y pueden pedir canciones. Cada uno la escucha desde YouTube Music en su Petalwave.</p>
       <div class="lbnick" data-noenter>tu apodo <input id="lbNickIn" class="inp" maxlength="24" placeholder="¿cómo te ven los demás?" value="${esc(P.get('partyName') || '')}" data-nofocus><button class="cb" id="lbNickB">guardar</button></div>
       <label class="lbon"><input type="checkbox" id="lbOn"${lobbyOn() ? ' checked' : ''} data-nofocus> mostrar mi nombre <span class="m">(los que usan Petalwave ven tu nombre y tus salas públicas)</span></label>
+      <label class="lbon" id="lbNpRow"${lobbyOn() ? '' : ' hidden'}><input type="checkbox" id="lbNp"${P.get('shareNp') !== false ? ' checked' : ''} data-nofocus> mostrar lo que estoy escuchando <span class="m">(tus amigos lo ven y pueden escuchar lo mismo)</span></label>
       <label class="lbon" id="lbAnonRow"${lobbyOn() ? ' hidden' : ''}><input type="checkbox" id="lbAnon"${P.get('partyAnon') !== false ? ' checked' : ''} data-nofocus> contar como conectado sin mostrar mi nombre <span class="m">(solo suma uno al número de conectados)</span></label>
       <div class="lobby" id="lbBox">${lobbyHtml()}</div>
       <div class="lobby" id="lbRooms"${myRooms().length ? '' : ' hidden'}>${roomsHtml()}</div>
@@ -961,15 +994,18 @@ export async function openParty() {
           P.set('partyOnline', true); toast('ahora los demás ven tu nombre');
         }
         else { P.set('partyOnline', false); toast(P.get('partyAnon') !== false ? 'ahora contás como conectado, sin tu nombre' : 'ya no aparecés como conectado'); }
-        box.querySelector('#lbAnonRow').hidden = e.target.checked;
+        box.querySelector('#lbAnonRow').hidden = e.target.checked; box.querySelector('#lbNpRow').hidden = !e.target.checked;
         lobbyApply();
       };
       const nickIn = box.querySelector('#lbNickIn');
       const saveNick = async () => { const v = nickIn.value.trim(); if (!v) { toast('escribí un apodo'); return false; } return changeNick(v); };
       box.querySelector('#lbNickB').onclick = saveNick;
       nickIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveNick(); });
+      box.querySelector('#lbNp').onchange = (e) => { P.set('shareNp', e.target.checked); lobbyBeat(); toast(e.target.checked ? 'tus amigos ven lo que escuchás' : 'ya no se muestra lo que escuchás'); };
       box.querySelector('#lbAnon').onchange = (e) => { P.set('partyAnon', e.target.checked); lobbyApply(); toast(e.target.checked ? 'contás como conectado, sin tu nombre' : 'ya no contás como conectado'); };
       box.querySelector('#lbBox').onclick = (e) => {
+        const n = e.target.closest('[data-lbnp]'); if (n) { const x = lobbyList().named.find((y) => y.np && y.np.v === n.dataset.lbnp); if (x) listenWith(x); return; }
+        const g = e.target.closest('[data-lbgift]'); if (g) { $('#modal').click(); setTimeout(() => import('./gifts.js').then((m) => m.sendGift({ kind: 'song' })), 60); return; }
         const b = e.target.closest('[data-lbjoin]'); if (!b || b.disabled) return;
         box.dataset.pick = b.dataset.lbjoin; box.querySelector('.mact [data-i="3"]').click();
       };
@@ -1251,6 +1287,17 @@ export function initParty() {
     deps.after(b);
   }
   lobby.views.add(renderOnline);
+  // tarjeta de Inicio: qué escuchan tus amigos ahora (los que aparecen con su nombre y lo comparten)
+  addCard('friends', () => {
+    const f = friendsNow(); if (!f.length) return null;
+    const el = document.createElement('div');
+    el.className = 'hcard friends';
+    el.innerHTML = `<div class="hc-txt"><svg class="i hc-i"><use href="#i-headset"/></svg><div><b class="hc-t">tus amigos escuchan ahora</b></div></div><div class="hfr">${f.slice(0, 4).map((x, i) => `<button type="button" class="hfrow" data-fr="${i}" title="escuchar lo mismo"><b style="color:${colorOf(x.name)}">${esc(x.name)}</b><span class="m">${esc(x.np.ti)} — ${esc(x.np.a)}</span><em>${x.room ? 'unirme' : '▶'}</em></button>`).join('')}</div>`;
+    el.onclick = (e) => { const b = e.target.closest('[data-fr]'); if (b) listenWith(f[+b.dataset.fr]); };
+    return el;
+  });
+  let frT = 0;
+  lobby.views.add(() => { clearTimeout(frT); frT = setTimeout(paintCards, 1500); });
   setInterval(renderOnline, 30000);
   setTimeout(() => startLobby(), 4000);
 }
