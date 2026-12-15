@@ -37,6 +37,9 @@ export async function renderSettings() {
   const tip = (txt) => `<i class="tipi" title="${esc(txt)}">i</i>`;
   const chk = (k, label, sub, more) => `<label class="cfrow"><span>${label}${more ? tip(more) : ''}${sub ? `<span class="m">${sub}</span>` : ''}</span><input type="checkbox" data-p="${k}" ${p[k] ? 'checked' : ''}></label>`;
   box.innerHTML = `<div class="cfg">
+    <div class="cfgsec"><h3>🪄 interfaz ${tip('La interfaz cómoda esconde lo técnico (uso de CPU y memoria, visualizador, atajos con números, datos del archivo), agranda los botones y usa una letra más fácil de leer. Apagala para volver a la interfaz clásica, con todo a la vista. No se borra nada.')}</h3>
+      <label class="cfrow"><span>interfaz cómoda<span class="m">más simple y con letras más grandes · apagala para volver a la clásica</span></span><input type="checkbox" data-p="easyUi" ${p.easyUi !== false ? 'checked' : ''}></label>
+    </div>
     <div class="cfgsec"><h3>🌐 idioma · language</h3>
       <div class="cfrow"><span>idioma de la interfaz<span class="m" data-raw>Español · English · Português</span></span><select id="cLang" data-raw>${LANGS.map(([v, l]) => `<option value="${v}" ${getLang() === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     </div>

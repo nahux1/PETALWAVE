@@ -35,7 +35,7 @@ import { initTikTok } from './tiktok.js';
 import { renderHome, initHome } from './home.js';
 import { renderExplore, initExplore } from './explore.js';
 import { initGsearch, open as openSearch } from './gsearch.js';
-import { initCfgNav } from './cfgnav.js';
+import { initCfgNav, showCfgSection } from './cfgnav.js';
 import { listen as listenSong, initRecognize } from './recognize.js';
 import { initComfort, toggleCar } from './comfort.js';
 import { applyCustom, C, setC, FULL_BG, FULL_VIZ, cyclePerf } from './custom.js';
@@ -67,7 +67,7 @@ function setWs(ws) {
 bus.on('ws', setWs);
 bus.on('open-settings', async (sec) => {
   setWs('cfg');
-  for (let k = 0; k < 20; k++) { const el = sec && document.getElementById('cfg-' + sec); if (el) { el.scrollIntoView({ block: 'start', behavior: 'smooth' }); break; } await new Promise((r) => setTimeout(r, 100)); }
+  for (let k = 0; k < 20; k++) { const el = sec && document.getElementById('cfg-' + sec); if (el) { showCfgSection(el); el.scrollIntoView({ block: 'start', behavior: 'smooth' }); break; } await new Promise((r) => setTimeout(r, 100)); }
 });
 
 // atajos del ícono de Android (solo navegan: "¿qué suena?" abre la pantalla pero espera que toques para grabar)
@@ -124,6 +124,7 @@ function applyPrefsClasses() {
   document.body.classList.toggle('noblur', !P.get('blur'));
   document.body.classList.toggle('noanim', !P.get('anim'));
   document.body.classList.toggle('compact', !!P.get('compact'));
+  document.body.classList.toggle('easy', P.get('easyUi') !== false);   // interfaz cómoda (de fábrica); false = la clásica
   $$('[data-act="compact"]').forEach((b) => b.classList.toggle('on', !!P.get('compact')));
 }
 bus.on('prefs', () => { applyPrefsClasses(); renderLib(); });
@@ -412,6 +413,10 @@ async function boot() {
   try { server = await api.get('/api/settings'); } catch {}
   await P.load(server);
   applyPrefsClasses();
+  if (P.get('easyUi') === undefined && !P.get('easyUiSeen')) setTimeout(() => {   // una sola vez: avisar que hay interfaz nueva y cómo volver
+    P.set('easyUiSeen', true);
+    toast('🪄 interfaz nueva, más simple', { sub: 'si preferís la de antes: ajustes → interfaz → apagá "interfaz cómoda"', ms: 7000 });
+  }, 2500);
   applyTheme();
   applyCustom();
   bus.on('custom', debounce(() => renderLib(), 150));

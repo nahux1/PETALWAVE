@@ -476,11 +476,25 @@ export function leaveParty(quiet) {
   if (party.role === 'host') toAll({ t: 'chat', who: '', text: 'el anfitrión cerró la sala', sys: true });
   for (const p of party.peers.values()) { try { p.ch && p.ch.close(); } catch {} try { p.pc.close(); } catch {} }
   try { party.es && party.es.close(); } catch {}
-  const wasPublic = party.role === 'host' && party.public;
+  const wasHost = party.role === 'host', wasPublic = wasHost && party.public;
   party = null; last = null; clearInterval(syncT);
   if (wasPublic) lobbySoon();
   renderPanel();
-  if (!quiet) toast('saliste de la sala');
+  if (!quiet) toast(wasHost ? 'cerraste la sala' : 'saliste de la sala');
+}
+
+// botón "salir de la sala" (y la ✕ de arriba): pregunta antes, porque el anfitrión la cierra para todos
+async function askLeave() {
+  if (!party) return;
+  const host = party.role === 'host', n = party.peers.size;
+  const r = await modal({
+    title: host ? '🚪 cerrar la sala' : '🚪 salir de la sala',
+    html: host
+      ? `<p>Se cierra la sala para todos${n ? ` (${n === 1 ? 'hay 1 invitado' : `hay ${n} invitados`})` : ''}.</p><p class="m">La música sigue sonando en tu Petalwave.</p>`
+      : `<p>Dejás de escuchar con la sala. Podés volver a entrar con el mismo código mientras siga abierta.</p>`,
+    actions: [{ label: 'cancelar', value: null }, { label: host ? 'cerrar la sala' : 'salir', primary: true, value: 'leave' }],
+  });
+  if (r === 'leave') leaveParty();
 }
 
 // ---------- panel ----------
@@ -491,7 +505,7 @@ function renderPanel() {
   if (!el) { el = document.createElement('div'); el.id = 'party'; document.body.appendChild(el); dragPanel(el); sizePanel(el); applySize(el); }
   $('#tParty') && $('#tParty').classList.add('on');
   const host = party.role === 'host';
-  el.innerHTML = `<div class="pbg"></div><div class="pgrip" title="arrastrá para agrandar o achicar el chat (doble clic: tamaño normal)"></div><header><b>👥 ${host ? 'tu sala' : 'en la sala'}</b>${host ? `<small class="ptype" title="${party.public ? 'sala pública: aparece en la lista de conectados' : 'sala privada: solo se entra con el código'}">${party.public ? '🌐' : '🔒'}</small>` : ''}<code title="copiar código">${esc(party.code)}</code><span class="sp"></span><button class="ico" data-pa="cfg" title="apodo, fondo y avisos">⚙</button><button class="ico" data-pa="help" title="comandos del chat">?</button><button class="ico" data-pa="min" title="achicar">–</button><button class="ico" data-pa="leave" title="salir">✕</button></header>
+  el.innerHTML = `<div class="pbg"></div><div class="pgrip" title="arrastrá para agrandar o achicar el chat (doble clic: tamaño normal)"></div><header><b>👥 ${host ? 'tu sala' : 'en la sala'}</b>${host ? `<small class="ptype" title="${party.public ? 'sala pública: aparece en la lista de conectados' : 'sala privada: solo se entra con el código'}">${party.public ? '🌐' : '🔒'}</small>` : ''}<code title="copiar código">${esc(party.code)}</code><span class="sp"></span><button class="ico" data-pa="cfg" title="apodo, fondo y avisos">⚙</button><button class="ico" data-pa="help" title="comandos del chat">?</button><button class="ico" data-pa="min" title="achicar">–</button><button class="ico" data-pa="leave" title="${host ? 'cerrar la sala' : 'salir de la sala'}">✕</button></header>
     <div class="pbody">
       <div class="pmem">${memberChips(host) || '<span class="m">esperando…</span>'}</div>
       ${host && party.banned.length ? `<div class="pban">bloqueados: ${party.banned.map((b, i) => `<span>${esc(b.name)} <button class="ico" data-unban="${i}" title="dejar que vuelva a entrar">desbloquear</button></span>`).join('')}</div>` : ''}
@@ -499,9 +513,11 @@ function renderPanel() {
       <div class="pchat" id="partyChat"></div>
       <div class="pemo" id="partyEmo" hidden>${EMOJIS.map((x) => `<button type="button" class="ico">${x}</button>`).join('')}</div>
       <form class="pin"><button type="button" class="ico" data-pa="emo" title="emojis">😊</button><button type="button" class="ico" data-pa="img" title="mandar una imagen (también podés pegarla con Ctrl+V)">🖼</button><input type="file" id="partyFile" accept="image/*" hidden><input id="partyIn" maxlength="300" placeholder="${host ? 'escribí algo, o /ayuda' : 'escribí, o /ayuda para ver los comandos'}" autocomplete="off"><button class="go" type="submit">↵</button></form>
+      <button type="button" class="pleave" data-pa="leave2">🚪 ${host ? 'cerrar la sala' : 'salir de la sala'}</button>
     </div>`;
   el.querySelector('code').onclick = () => navigator.clipboard.writeText(party.code).then(() => toast('código copiado'));
-  el.querySelector('[data-pa="leave"]').onclick = () => leaveParty();
+  el.querySelector('[data-pa="leave"]').onclick = () => askLeave();
+  el.querySelector('[data-pa="leave2"]').onclick = () => askLeave();
   el.querySelector('[data-pa="min"]').onclick = () => { el.classList.toggle('min'); placePanel(el, P.get('partyPos')); };
   el.querySelector('[data-pa="help"]').onclick = () => showHelp();
   el.querySelector('[data-pa="cfg"]').onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); chatMenu(r.left, r.bottom + 4); };
