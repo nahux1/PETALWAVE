@@ -1459,3 +1459,20 @@ body.easy .m,body.easy .tab,body.easy .cb,body.easy select,body.easy label.ck,bo
 body.easy .cb{padding:7px 14px;border-radius:999px}
 body.easy .cb.sm{padding:4px 11px;font-size:12px}
 body.easy .tab{padding:8px 12px 10px}
+
+/* ---------- fiestas (Navidad y Año Nuevo) ---------- */
+#fxSnow,#fxFire{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none}
+#fxSnow{z-index:70;opacity:.85}
+#fxFire{z-index:94}
+.fiestas-card{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 16px;margin:2px 0 16px;padding:14px 18px;border-radius:var(--r);border:1px solid color-mix(in srgb,var(--ac) 45%,transparent);
+  background:linear-gradient(120deg,color-mix(in srgb,#c1121f 30%,var(--panel)),color-mix(in srgb,#2d6a4f 32%,var(--panel)));box-shadow:0 8px 26px rgba(0,0,0,.25);position:relative;overflow:hidden}
+.fiestas-card.ny{background:linear-gradient(120deg,color-mix(in srgb,#ffd166 22%,var(--panel)),color-mix(in srgb,var(--ac) 30%,var(--panel)))}
+.fiestas-card::after{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 12% 30%,rgba(255,255,255,.14) 0 2px,transparent 3px),radial-gradient(circle at 78% 70%,rgba(255,255,255,.12) 0 2px,transparent 3px),radial-gradient(circle at 46% 18%,rgba(255,255,255,.1) 0 1.5px,transparent 2.5px)}
+.fz-txt{display:flex;flex-direction:column;gap:2px;min-width:0}
+.fz-t{font-size:17px}
+.fz-l{color:var(--dim);font-size:13px}
+.fiestas-card.big .fz-l{font-size:26px;font-weight:700;color:var(--fg);font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.fz-act{display:flex;gap:8px;flex-wrap:wrap;position:relative;z-index:1}
+.fz-act .cb{border-radius:999px}
+.fz-x{padding-inline:10px}
+@media (max-width:700px){.fiestas-card{padding:12px 14px}.fz-act{width:100%}.fz-act .cb:not(.fz-x){flex:1}}

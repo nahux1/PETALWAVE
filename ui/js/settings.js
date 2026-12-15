@@ -59,6 +59,9 @@ export async function renderSettings() {
       <div class="cfrow"><span>wallpaper<span class="m">o arrastrá una imagen a la ventana</span></span><span><button class="cb" id="cWp">elegir</button> <button class="cb" id="cWpDel">quitar</button></span></div>
     </div>
     ${customizerHtml()}
+    <div class="cfgsec" id="cfg-fiestas"><h3>🎄 fiestas ${tip('Del 8 de diciembre al 6 de enero: nieve suave sobre la app, un cartel en Inicio con la cuenta regresiva y música para la ocasión, y fuegos artificiales a las 00:00 de Navidad y de Año Nuevo (si Petalwave está abierto). La nieve no aparece en máximo rendimiento ni sin animaciones.')}</h3>
+      <label class="cfrow"><span>decoración de fiestas<span class="m">nieve, cuenta regresiva y fuegos artificiales · del 8 de diciembre al 6 de enero</span></span><input type="checkbox" data-p="fiestas" ${p.fiestas !== false ? 'checked' : ''}></label>
+    </div>
     <div class="cfgsec"><h3>👤 cuentas ${tip('Una sola sesión de Google sirve para YouTube y YouTube Music. La contraseña la escribís en la página de Google; petalwave no la ve ni la guarda.')}</h3>
       <div class="acc-card" id="cAcc"><span class="m">consultando la sesión…</span></div>
       <div id="cAudd"></div>
