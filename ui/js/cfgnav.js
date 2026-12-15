@@ -5,15 +5,52 @@
 import { $, norm, P } from './core.js';
 
 const CATS = [
-  { id: 'basic', icon: '✨', name: 'lo básico', sub: 'interfaz cómoda, tu cumple, idioma y tema', match: ['interfaz', 'tu cumpleanos', 'idioma', 'tema'] },
-  { id: 'look', icon: '🎨', name: 'apariencia', sub: 'diseño, colores, fondos, efectos y fiestas', match: ['presets de diseno', 'mis temas', 'diseno', 'fondo de pantalla', 'fondo animado', 'fondo', 'efectos con la musica', 'que se muestra', 'fiestas'] },
-  { id: 'player', icon: '🎛', name: 'reproductor y pantallas', sub: 'reproductor, mini, pantalla completa, visualizador', match: ['reproductor', 'mini reproductor', 'pantalla completa', 'visualizador', 'estilo del visualizador'] },
-  { id: 'play', icon: '▶', name: 'reproducción', sub: 'fundido, modo DJ, letras y alarma', match: ['reproduccion', 'letras', 'alarma'] },
-  { id: 'lib', icon: '♫', name: 'biblioteca y descargas', sub: 'carpetas, descargas y sin internet', match: ['biblioteca', 'descargas', 'sin internet'] },
-  { id: 'acc', icon: '👤', name: 'cuentas y conexiones', sub: 'Google, sincronizar, celular, Discord, Last.fm', match: ['cuentas', 'cuenta de petalwave', 'vincular pc y celular', 'control remoto', 'conexiones'] },
-  { id: 'sys', icon: '⚙', name: 'sistema', sub: 'atajos, rendimiento y versión', match: ['atajos de teclado', 'rendimiento', 'acerca de'] },
+  { id: 'basic', icon: 'i-sparkle', name: 'lo básico', sub: 'interfaz cómoda, tu cumple, idioma y tema', match: ['interfaz', 'tu cumpleanos', 'idioma', 'tema'] },
+  { id: 'look', icon: 'i-brush', name: 'apariencia', sub: 'diseño, colores, fondos, efectos y fiestas', match: ['presets de diseno', 'mis temas', 'diseno', 'fondo de pantalla', 'fondo animado', 'fondo', 'efectos con la musica', 'que se muestra', 'fiestas'] },
+  { id: 'player', icon: 'i-eq', name: 'reproductor y pantallas', sub: 'reproductor, mini, pantalla completa, visualizador', match: ['reproductor', 'mini reproductor', 'pantalla completa', 'visualizador', 'estilo del visualizador'] },
+  { id: 'play', icon: 'i-play', name: 'reproducción', sub: 'fundido, modo DJ, letras y alarma', match: ['reproduccion', 'letras', 'alarma'] },
+  { id: 'lib', icon: 'i-folder', name: 'biblioteca y descargas', sub: 'carpetas, descargas y sin internet', match: ['biblioteca', 'descargas', 'sin internet'] },
+  { id: 'acc', icon: 'i-user', name: 'cuentas y conexiones', sub: 'Google, sincronizar, celular, Discord, Last.fm', match: ['cuentas', 'cuenta de petalwave', 'vincular pc y celular', 'control remoto', 'conexiones'] },
+  { id: 'sys', icon: 'i-cfg', name: 'sistema', sub: 'atajos, rendimiento y versión', match: ['atajos de teclado', 'rendimiento', 'acerca de'] },
 ];
 const NARROW = 760;
+
+// íconos de línea de la app (los mismos de la barra y el reproductor) en vez de emojis del sistema:
+// toman el color del tema y se ven igual en Windows y en Android
+const ico = (id) => `<svg class="i cfi"><use href="#${id}"/></svg>`;
+const SEC_ICON = {
+  'interfaz': 'i-wand', 'tu cumpleanos': 'i-cake', 'idioma language': 'i-globe', 'tema': 'i-theme', 'fiestas': 'i-snow',
+  'presets de diseno': 'i-sparkle', 'mis temas': 'i-brush', 'diseno': 'i-layout', 'reproductor': 'i-music', 'que se muestra': 'i-eye',
+  'estilo del visualizador': 'i-viz', 'fondo de pantalla': 'i-wall', 'mini reproductor': 'i-mini', 'fondo': 'i-image',
+  'pantalla completa': 'i-full', 'efectos con la musica': 'i-pulse', 'fondo animado': 'i-waves', 'cuentas': 'i-user',
+  'reproduccion': 'i-play', 'visualizador': 'i-viz', 'biblioteca': 'i-folder', 'descargas': 'i-dl', 'sin internet': 'i-plane',
+  'alarma': 'i-alarm', 'control remoto': 'i-phone', 'cuenta de petalwave': 'i-cloud', 'vincular pc y celular': 'i-link',
+  'conexiones': 'i-sync', 'letras': 'i-lyr', 'atajos de teclado': 'i-keyboard', 'rendimiento': 'i-bolt', 'acerca de': 'i-info',
+};
+// emojis al principio de textos de ajustes (botones y etiquetas) → su ícono; los que no están se sacan
+const EMO_ICON = { '🎧': 'i-headset', '🐞': 'i-bug', '💡': 'i-bulb', '⏰': 'i-alarm', '📱': 'i-phone', '✈': 'i-plane', '🎵': 'i-music', '🎶': 'i-music', '🎬': 'i-film', '🎁': 'i-gift', '🎂': 'i-cake', '🎄': 'i-snow', '🪄': 'i-wand', '⚡': 'i-bolt', '☁': 'i-cloud', '✓': 'i-check', '♥': 'i-heart', '❤': 'i-heart', '🔍': 'i-search', '📂': 'i-folder', '📁': 'i-folder' };
+const LEAD = /^\s*((?:\p{Extended_Pictographic}|[\u2190-\u21ff\u2200-\u22ff\u2300-\u23ff\u2460-\u27bf\u2900-\u2bff]|\uFE0F|\u200D)+)\s*/u;
+function iconize(box) {
+  for (const h of box.querySelectorAll('.cfg > .cfgsec > h3')) {
+    if (h.querySelector(':scope > .cfi')) continue;
+    const tn = [...h.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+    if (tn) tn.textContent = tn.textContent.replace(LEAD, '');
+    const sec = h.parentElement, id = SEC_ICON[keyOf(sec)] || 'i-cfg';
+    h.insertAdjacentHTML('afterbegin', ico(id));
+  }
+  // botones y etiquetas: solo el primer texto (nunca carpetas, nombres ni temas del usuario)
+  for (const el of box.querySelectorAll('.cfg button.cb, .cfg button.go, .cfg .cfrow > span:first-child, .cfg .perf-o > b')) {
+    if (el.dataset.ico || el.closest('.themes, .folders, .acc-card, .keys, .th-card')) continue;
+    el.dataset.ico = '1';
+    const tn = [...el.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+    if (!tn) continue;
+    const m = LEAD.exec(tn.textContent); if (!m) continue;
+    const e = m[1].replace(/\uFE0F|\u200D/g, '');
+    tn.textContent = tn.textContent.slice(m[0].length);
+    const id = EMO_ICON[e] || EMO_ICON[[...e][0]];
+    if (id) tn.before(document.createRange().createContextualFragment(ico(id) + ' '));
+  }
+}
 let cat = null, q = '';
 
 // el título de la sección sin íconos ni la "i" de ayuda: "◐ tema" → "tema"
@@ -64,7 +101,7 @@ function apply(box) {
     b.hidden = !count[b.dataset.cat];
   });
   const c = CATS.find((x) => x.id === cat);
-  const t = box.querySelector('#cfgHere'); if (t) t.textContent = c ? c.icon + ' ' + c.name : '';
+  const t = box.querySelector('#cfgHere'); if (t) t.innerHTML = c ? ico(c.icon) + ' ' + c.name : '';
 }
 
 function go(box, id) {
@@ -81,7 +118,7 @@ export function decorateSettings() {
     const bar = document.createElement('div');
     bar.className = 'cfgnav';
     bar.innerHTML = `<div class="cfgtop"><button type="button" class="cfgback" title="volver a las categorías">‹ ajustes</button><b id="cfgHere"></b></div>
-      <input type="search" id="cfgQ" placeholder="🔍 buscar un ajuste… (fondo, volumen, alarma)" autocomplete="off">
+      <label class="cfgq">${ico('i-search')}<input type="search" id="cfgQ" placeholder="buscar un ajuste… (fondo, volumen, alarma)" autocomplete="off"></label>
       <div class="m" id="cfgNone" hidden>no encontré ese ajuste · probá con otra palabra</div>`;
     box.prepend(bar);
     const inp = bar.querySelector('#cfgQ');
@@ -92,7 +129,7 @@ export function decorateSettings() {
   if (!box.querySelector('.cfgside')) {
     const side = document.createElement('nav');
     side.className = 'cfgside';
-    side.innerHTML = CATS.map((c) => `<button type="button" data-cat="${c.id}"><i>${c.icon}</i><span><b>${c.name}</b><span class="m">${c.sub}</span></span><em>›</em></button>`).join('');
+    side.innerHTML = CATS.map((c) => `<button type="button" data-cat="${c.id}"><i>${ico(c.icon)}</i><span><b>${c.name}</b><span class="m">${c.sub}</span></span><em>›</em></button>`).join('');
     side.onclick = (e) => {
       const b = e.target.closest('[data-cat]'); if (!b) return;
       const inp = $('#cfgQ'); if (inp && q) { q = ''; inp.value = ''; }
@@ -100,6 +137,7 @@ export function decorateSettings() {
     };
     box.querySelector('.cfgnav').after(side);
   }
+  iconize(box);
   apply(box);
 }
 
@@ -115,7 +153,7 @@ export function showCfgSection(sec) {
 export function initCfgNav() {
   const box = $('#cfgBody'); if (!box) return;
   // los ajustes se redibujan solos en varios casos: volver a poner la barra y el filtro cada vez
-  new MutationObserver(() => { if (!box.querySelector('.cfgnav') || !box.querySelector('.cfgside') || box.querySelector('.cfg > .cfgsec:not([data-cat])')) decorateSettings(); }).observe(box, { childList: true, subtree: true });
+  new MutationObserver(() => { if (!box.querySelector('.cfgnav') || !box.querySelector('.cfgside') || box.querySelector('.cfg > .cfgsec:not([data-cat])')) decorateSettings(); else iconize(box); }).observe(box, { childList: true, subtree: true });
   // al achicar o agrandar la ventana, pasar de la vista de compu a la de celular y al revés
   let wasNarrow = null;
   new ResizeObserver(() => {

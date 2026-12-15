@@ -1524,3 +1524,20 @@ body.pkaraoke #sbLyrics{font-size:1.35em;line-height:1.6}
 #party .pchat .pwi{width:1.5em;height:1.5em}
 #party .pscene.off{opacity:.45;filter:grayscale(1)}
 .pwi .bs{fill:none;stroke:var(--ac2)}
+/* ajustes: íconos de línea en vez de emojis */
+.cfgsec h3 > .cfi{width:17px;height:17px;color:var(--ac2);stroke-width:1.8}
+.cfgside i .cfi{width:20px;height:20px;color:var(--ac2)}
+.cfgside button.on i .cfi{color:var(--ac)}
+.cfg-narrow .cfgside i .cfi{width:22px;height:22px}
+.cfgtop b{display:inline-flex;align-items:center;gap:8px}
+.cfgtop b .cfi{width:18px;height:18px;color:var(--ac2)}
+.cfg .cb > .cfi,.cfg .go > .cfi{width:14px;height:14px;vertical-align:-2px;margin-right:2px}
+.cfrow > span:first-child > .cfi,.perf-o > b > .cfi{width:15px;height:15px;vertical-align:-3px;margin-right:4px;color:var(--ac2)}
+.cfgq{position:relative;display:block}
+.cfgq > .cfi{position:absolute;left:13px;top:50%;translate:0 -50%;width:15px;height:15px;color:var(--dim);pointer-events:none}
+.cfgnav .cfgq input{padding-left:36px}
+/* celular: la tarjeta de la cuenta pasa los botones abajo (antes el texto quedaba de una palabra por línea) */
+.cfg-narrow .acc-card{flex-wrap:wrap;row-gap:10px}
+.cfg-narrow .acc-card > div{flex:1 1 160px;min-width:0}
+.cfg-narrow .acc-card > .sp{display:none}
+.cfg-narrow .acc-card > .cb,.cfg-narrow .acc-card > .go{flex:1 1 auto}
