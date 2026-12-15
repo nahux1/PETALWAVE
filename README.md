@@ -20,10 +20,10 @@
   <img alt="licencia" src="https://img.shields.io/badge/licencia-Apache%202.0-3a1a22">
 </p>
 
-**En esta página:** [Instalar](#instalar) · [Android](#android) · [Actualizar](#actualizar) · [Funciones](#funciones) · [Privacidad](#privacidad)
+**En esta página:** [Lo nuevo](#nuevo) · [Instalar](#instalar) · [Android](#android) · [Actualizar](#actualizar) · [Funciones](#funciones) · [Privacidad](#privacidad)
 
 Escuchá lo más escuchado de tu país, descubrí música según tus gustos, reconocé la canción que suena,
-y disfrutalo con fondos animados que laten con la música.
+escuchá con amigos cada uno en su casa y dedicale canciones a quien quieras.
 
 <p align="center"><img src="docs/capturas/inicio.jpg" alt="Inicio de Petalwave" width="100%"></p>
 
@@ -41,12 +41,53 @@ y disfrutalo con fondos animados que laten con la música.
 </p>
 
 **Lo que tiene:**
+- 🪄 **Interfaz cómoda:** más simple, con letra más grande; la clásica vuelve con un toque.
+- 👥 **Escuchar juntos:** salas con chat, juegos (adiviná la canción, batalla de canciones) y salas abiertas por género.
+- 💌 **Dedicatorias, regalos y pareja:** canciones que se abren como cartas, cápsulas del tiempo y la playlist «Nosotros».
+- 🎛 **Slowed y reverb en vivo:** cualquier canción en slowed, sped up o nightcore.
 - 🧭 **Explorar:** música para escuchar ya, aunque no tengas nada descargado ni cuenta.
 - ❀ **Aprende tus gustos:** recomendaciones según lo que escuchás entero, lo que saltás, tus ♥ y tus 👎.
 - 🎙️ **¿Qué suena?:** reconoce la canción que suena cerca, sin clave ni cuenta.
 - ♪ **Efectos con la música:** el fondo tiembla y late con cada golpe (se apagan con un toque).
 - 🎚️ Ecualizador de 10 bandas, visualizadores, letras, temas y diseño a tu gusto.
 - ⇣ Descargas de YouTube en mp3, m4a, opus o mp4, y todo tu YouTube Music sin descargar.
+
+<a id="nuevo"></a>
+
+## ✨ Lo nuevo
+
+**Interfaz**
+- 🪄 **Interfaz cómoda** (viene activada): esconde lo técnico, agranda los botones y usa una letra más fácil de leer. Para volver a la de antes: ajustes → *lo básico* → *interfaz* → apagá «interfaz cómoda».
+- ⚙ **Ajustes por categorías:** en la compu, una lista al costado; en el celular, como los ajustes del teléfono. El buscador de arriba encuentra cualquier opción.
+
+**Escuchar juntos** (botón 👥 Juntos)
+- Reacciones que suben por la pantalla de todos, emojis propios de Petalwave y «la puso…» en cada canción.
+- 🎮 **Adiviná la canción**, ⭐ **ronda de estrellas** y ⚔ **batalla de canciones** (cada uno manda la suya con `/b canción`, se enfrentan de a dos y la sala vota).
+- 🎤 Karaoke para todos, 🎆 fuegos artificiales (`/fuegos`) y 🎨 **fondo sincronizado**: los invitados ven el fondo del anfitrión y lo apagan con un toque.
+- 🌐 **Salas abiertas por género** (Phonk 24/7, Lofi para estudiar…): siempre el mismo código. Si el anfitrión se va, el control pasa a otro y la música sigue.
+- 📌 Salas con nombre que quedan guardadas, 📼 playlist de la juntada al salir y 💬 **comentarios en el segundo exacto** que ven todos.
+- 🎧 **Amigos ahora:** si aparecés con tu nombre, tus amigos ven qué escuchás y pueden escuchar lo mismo con un toque.
+
+**Para regalar y para la pareja** (Inicio → *regalos* y *pareja*)
+- 🎁 **Regalar una canción o una playlist** con un mensaje, a un amigo conectado o con un código para mandar por WhatsApp.
+- 💌 **Dedicatorias de amor** que se abren como una carta, y ⏳ **cápsulas del tiempo** que se abren en la fecha que elijas.
+- 💞 **Pareja:** nuestra canción, aniversario con aviso cada mes y la playlist «Nosotros» que arman entre los dos.
+- 💘 **San Valentín:** la semana antes, cuenta regresiva; el 14 caen corazones y las cartas son más especiales.
+- Lo que se manda directo va **cifrado de punta a punta**: solo el Petalwave de quien lo recibe lo puede abrir.
+
+**Para descubrir y recordar**
+- ✨ **¿Qué escucho?:** escribí «algo para limpiar la casa» o «triste pero no tanto» y arma la lista con tu música y canciones nuevas.
+- ✦ **Descubrí esta semana:** cada semana, una playlist con 25 canciones nuevas según lo que escuchaste.
+- 🎧 **Tu perfil musical:** una tarjeta con tu «alma musical», tus estilos y tu artista número 1, para compartir.
+- 📅 **Recuerdos:** «hace un año escuchabas…», la canción de tu verano y notas con foto en cualquier canción (clic derecho → *un recuerdo en esta canción*).
+- 🌦 **Música según el clima:** con tu ciudad (sin GPS), si llueve te propone algo tranquilo y con sol algo con más energía.
+
+**Para personalizar**
+- 🎛 **Efectos en vivo:** botón de ondas en el reproductor: slowed, slowed + reverb, sped up y nightcore.
+- 🌸 **Galería de temas** y temas propios en un código corto (ajustes → apariencia → galería de temas).
+- 🎄 **Fiestas:** cuenta regresiva a Navidad y Año Nuevo, nieve el 24-25 y el 31-1, y fuegos a las 00:00. 🎂 **Tu cumple** (ajustes → lo básico): ese día, un saludo y un regalo.
+
+**Más liviano:** en Windows ya no se abre PowerShell en segundo plano; las animaciones y el guardado de la reproducción gastan menos batería en Android.
 
 <a id="instalar"></a>
 
@@ -72,7 +113,7 @@ Funciona en **Windows 10 y 11 de 64 bits**.
 
 **La ✕ minimiza a la bandeja:** la música sigue sonando; clic en la flor ❀ junto al reloj para volver, clic derecho → *Salir* para cerrar.
 **Mover ventanas:** mantené apretada una ventana medio segundo y arrastrala: al costado para ordenarla o a cualquier lugar para dejarla flotando. Doble clic en su título la devuelve.
-**Si tu PC es lenta:** tocá el botón **✦** de la barra hasta que diga **⚡ máximo rendimiento** (apaga efectos y gasta hasta un 27% menos de memoria). La barra muestra la RAM total de Petalwave, incluida la ventana y sus procesos de WebView2 y Node.js.
+**Si tu PC es lenta:** tocá el botón **✦** de la barra hasta que diga **⚡ máximo rendimiento** (apaga efectos y gasta hasta un 27% menos de memoria). En la interfaz clásica, la barra muestra la RAM total de Petalwave, incluida la ventana y sus procesos de WebView2 y Node.js.
 **Iniciar sesión en YouTube / YouTube Music:** ajustes (5) → *cuentas* → *iniciar sesión con Google*.
 **Recomendaciones:** al empezar podés elegir géneros y artistas; después Petalwave aprende de lo que escuchás entero, lo que saltás, tus ♥ y el botón *no me interesa*. En la biblioteca → *para vos*: **recomendadas** (de tus canciones) y **descubrí** (canciones nuevas de YouTube Music que no tenés). Cuando se termina la cola sigue solo con canciones a tu gusto.
 **Comodidad:** modo auto (🚗 en pantalla completa), letra karaoke, tema de día y de noche, temporizador que baja el volumen de a poco y, en el celular, deslizá una canción: → a la cola, ← me gusta.
