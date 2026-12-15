@@ -375,6 +375,10 @@ const clock = () => { $('#tClock').textContent = new Date().toTimeString().slice
 clock(); setInterval(clock, 10000);
 async function sys() {
   if (document.hidden || miniOn) return;
+  // solo si se ve: CPU/RAM de la barra (la interfaz cómoda la esconde) o la memoria en ajustes → sistema.
+  // En Windows medir la memoria abre PowerShell; en Android lo responde el servidor de Python: no gastar de gusto.
+  const seen = (id) => { const e = document.getElementById(id); return !!(e && e.offsetParent); };
+  if (!seen('tCpu') && !seen('tRam') && !seen('cMem')) return;
   try {
     const s = await api.get('/api/sys');
     $('#tCpu').textContent = s.cpu + '%';

@@ -50,7 +50,8 @@ export function start() {
 
 function frame(now) {
   const fps = perf() === 'calidad' ? +P.get('fps') || 60 : 30;   // equilibrado y máximo: 30 fps
-  if (now - lastFrame < 1000 / fps - 2) { requestAnimationFrame(frame); return; }
+  // esperar con un temporizador en vez de pedir (y descartar) un cuadro en cada refresco de pantalla
+  if (now - lastFrame < 1000 / fps - 7) { const w = 1000 / fps - (now - lastFrame) - 6; if (w > 4) setTimeout(() => requestAnimationFrame(frame), w); else requestAnimationFrame(frame); return; }
   lastFrame = now;
   if (document.hidden) { running = false; return; }
   readAudio();
