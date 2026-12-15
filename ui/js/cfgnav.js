@@ -5,7 +5,7 @@
 import { $, norm, P } from './core.js';
 
 const CATS = [
-  { id: 'basic', icon: '✨', name: 'lo básico', sub: 'interfaz cómoda, idioma y tema', match: ['interfaz', 'idioma', 'tema'] },
+  { id: 'basic', icon: '✨', name: 'lo básico', sub: 'interfaz cómoda, tu cumple, idioma y tema', match: ['interfaz', 'tu cumpleanos', 'idioma', 'tema'] },
   { id: 'look', icon: '🎨', name: 'apariencia', sub: 'diseño, colores, fondos, efectos y fiestas', match: ['presets de diseno', 'mis temas', 'diseno', 'fondo de pantalla', 'fondo animado', 'fondo', 'efectos con la musica', 'que se muestra', 'fiestas'] },
   { id: 'player', icon: '🎛', name: 'reproductor y pantallas', sub: 'reproductor, mini, pantalla completa, visualizador', match: ['reproductor', 'mini reproductor', 'pantalla completa', 'visualizador', 'estilo del visualizador'] },
   { id: 'play', icon: '▶', name: 'reproducción', sub: 'fundido, modo DJ, letras y alarma', match: ['reproduccion', 'letras', 'alarma'] },

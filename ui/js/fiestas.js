@@ -1,4 +1,4 @@
-// fiestas: Navidad (del 8 al 30 de diciembre) y Año Nuevo (del 31 de diciembre al 6 de enero).
+// fiestas: Navidad (del 8 al 25 de diciembre) y Año Nuevo (del 26 de diciembre al 6 de enero).
 // · nieve suave que cae sobre la app (no se puede tocar, no tapa nada; se apaga con "máximo rendimiento",
 //   sin animaciones o si el sistema pide menos movimiento)
 // · un cartel en Inicio con la cuenta regresiva, música para la ocasión y "tu año en Petalwave"
@@ -9,8 +9,8 @@ import { $, P, bus, toast } from './core.js';
 const DAY = 86400000;
 export function season(d = new Date()) {
   const m = d.getMonth(), day = d.getDate();
-  if (m === 11 && day >= 8 && day <= 30) return 'xmas';
-  if ((m === 11 && day === 31) || (m === 0 && day <= 6)) return 'ny';
+  if (m === 11 && day >= 8 && day <= 25) return 'xmas';
+  if ((m === 11 && day >= 26) || (m === 0 && day <= 6)) return 'ny';
   return null;
 }
 const enabled = () => P.get('fiestas') !== false;
@@ -88,15 +88,14 @@ export function countdown(now = new Date()) {
     const days = Math.ceil((xmas - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / DAY);
     if (days > 1) return { title: '🎄 felices fiestas', line: `faltan ${days} días para Navidad` };
     if (days === 1) return { title: '🎄 ¡mañana es Navidad!', line: 'esta noche es Nochebuena' };
-    if (days === 0) return { title: '🎄 ¡feliz Navidad!', line: 'que la pases lindo' };
-    const ny = new Date(now.getFullYear() + 1, 0, 1);
-    return { title: '✨ se viene el año nuevo', line: `faltan ${Math.ceil((ny - now) / DAY)} días para el ${now.getFullYear() + 1}` };
+    return { title: '🎄 ¡feliz Navidad!', line: 'que la pases lindo · mañana arranca la cuenta regresiva al año nuevo' };
   }
   if (s === 'ny') {
     if (now.getMonth() === 11) {
-      const ny = new Date(now.getFullYear() + 1, 0, 1), left = ny - now;
-      if (left <= 3600000) { const sec = Math.ceil(left / 1000); return { title: '🥂 cuenta regresiva', line: `${pad(Math.floor(sec / 60))}:${pad(sec % 60)} para el ${now.getFullYear() + 1}`, big: true }; }
-      return { title: '🥂 última noche del año', line: `faltan ${Math.floor(left / 3600000)} h ${Math.floor((left % 3600000) / 60000)} min para el ${now.getFullYear() + 1}` };
+      const y = now.getFullYear() + 1, left = new Date(y, 0, 1) - now;
+      if (left <= 3600000) { const sec = Math.ceil(left / 1000); return { title: `🥂 ¡casi ${y}!`, line: `${pad(Math.floor(sec / 60))}:${pad(sec % 60)}`, big: true }; }
+      const d = Math.floor(left / DAY), h = Math.floor((left % DAY) / 3600000), m = Math.floor((left % 3600000) / 60000);
+      return { title: now.getDate() === 31 ? '🥂 última noche del año' : `🥂 cuenta regresiva al ${y}`, line: `${d ? d + ' d ' : ''}${h} h ${pad(m)} min`, big: true };
     }
     return { title: `🎆 ¡feliz ${now.getFullYear()}!`, line: 'que este año suene lindo' };
   }
@@ -128,7 +127,7 @@ function banner() {
 }
 function paintBanner() {
   const home = $('#homeBody'); if (!home) return;
-  const old = home.querySelector('.fiestas-card');
+  const old = home.querySelector('.fiestas-card:not(.bday)');
   if (!enabled() || !season()) { if (old) old.remove(); return; }
   const fresh = banner(); if (!fresh) return;
   if (old) { if (old.querySelector('.fz-t').textContent !== fresh.querySelector('.fz-t').textContent || old.querySelector('.fz-l').textContent !== fresh.querySelector('.fz-l').textContent) old.replaceWith(fresh); }
@@ -168,7 +167,7 @@ function tick() {
 
 export function initFiestas() {
   const home = $('#homeBody');
-  if (home && !homeObs) { homeObs = new MutationObserver(() => { if (enabled() && season() && !home.querySelector('.fiestas-card')) paintBanner(); }); homeObs.observe(home, { childList: true }); }
+  if (home && !homeObs) { homeObs = new MutationObserver(() => { if (enabled() && season() && !home.querySelector('.fiestas-card:not(.bday)')) paintBanner(); }); homeObs.observe(home, { childList: true }); }
   bus.on('prefs', () => { stopSnow(); apply(); });
   bus.on('perf', () => { stopSnow(); apply(); });
   tick();

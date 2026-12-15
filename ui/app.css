@@ -1476,3 +1476,9 @@ body.easy .tab{padding:8px 12px 10px}
 .fz-act .cb{border-radius:999px}
 .fz-x{padding-inline:10px}
 @media (max-width:700px){.fiestas-card{padding:12px 14px}.fz-act{width:100%}.fz-act .cb:not(.fz-x){flex:1}}
+/* cumpleaños */
+.fiestas-card.bday{background:linear-gradient(120deg,color-mix(in srgb,#ff7eb6 30%,var(--panel)),color-mix(in srgb,#ffd166 24%,var(--panel)))}
+.fiestas-card.bday.today{border-color:#ffd166;box-shadow:0 0 0 1px #ffd16655,0 10px 30px rgba(255,126,182,.25)}
+.bd-gift{display:flex;flex-direction:column;gap:10px}
+.bd-it{display:flex;flex-direction:column;gap:3px;padding:12px 14px;border:1px solid var(--bd);border-radius:var(--r);background:color-mix(in srgb,var(--ac) 8%,transparent)}
+.bd-it b{font-size:14px}

@@ -37,6 +37,7 @@ import { renderExplore, initExplore } from './explore.js';
 import { initGsearch, open as openSearch } from './gsearch.js';
 import { initCfgNav, showCfgSection } from './cfgnav.js';
 import { initFiestas } from './fiestas.js';
+import { initCumple } from './cumple.js';
 import { listen as listenSong, initRecognize } from './recognize.js';
 import { initComfort, toggleCar } from './comfort.js';
 import { applyCustom, C, setC, FULL_BG, FULL_VIZ, cyclePerf } from './custom.js';
@@ -421,6 +422,7 @@ async function boot() {
   applyTheme();
   applyCustom();
   initFiestas();
+  initCumple();
   bus.on('custom', debounce(() => renderLib(), 150));
   initLibrary();
   initSide();
