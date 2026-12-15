@@ -136,7 +136,9 @@ function applyPrefsClasses() {
   document.body.classList.toggle('easy', P.get('easyUi') !== false);   // interfaz cómoda (de fábrica); false = la clásica
   $$('[data-act="compact"]').forEach((b) => b.classList.toggle('on', !!P.get('compact')));
 }
-bus.on('prefs', () => { applyPrefsClasses(); renderLib(); });
+// la biblioteca se redibuja solo si se está viendo (al entrar a Biblioteca se dibuja igual de nuevo)
+const libShown = () => P.get('ws') === 'music';
+bus.on('prefs', () => { applyPrefsClasses(); if (libShown()) renderLib(); });
 function toggleCompact() { P.set('compact', !P.get('compact')); applyPrefsClasses(); renderLib(); toast(P.get('compact') ? 'modo compacto' : 'modo normal', { ms: 1200 }); }
 let miniOn = false;
 function toggleMini(force) {
@@ -438,7 +440,7 @@ async function boot() {
   initSfx();
   initThemeCodes();
   initHomeCards(); initMemories(); initGifts(); initWeather();
-  bus.on('custom', debounce(() => renderLib(), 150));
+  bus.on('custom', debounce(() => { if (libShown()) renderLib(); }, 150));
   initLibrary();
   initSide();
   initDownloads();

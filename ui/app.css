@@ -1432,10 +1432,15 @@ body.easy,body.easy html{font-size:14px}
 /* barra de arriba: solo lo que se usa */
 body.easy .top .tgrp,body.easy .top .tsep,body.easy #tDeps,body.easy #tWp,body.easy [data-act="peek"],body.easy .perfb,body.easy #tClock,body.easy .ws-nav .nav-key,body.easy .w > .lbl{display:none!important}
 body.easy .top{height:54px;gap:10px}
+/* los nombres de las pestañas, solo si entran (de 701 a 980 px está el mini reproductor arriba y no entraban:
+   en una ventana de Windows achicada se cortaban el tema, Juntos y el volumen) */
+@media (min-width:981px){
+  body.easy .ws-nav .lb{display:inline;font-size:13px}
+  body.easy .ws-nav button{padding:7px 12px;gap:7px}
+}
 @media (min-width:701px){
   body.easy .ws-nav{gap:4px}
-  body.easy .ws-nav .lb{display:inline;font-size:13px}
-  body.easy .ws-nav button{padding:7px 12px;gap:7px;border-radius:999px}
+  body.easy .ws-nav button{border-radius:999px}
   body.easy .ws-nav [data-ws=stats]{display:none}
   body.easy .ws-nav .mob-search{display:flex}
 }
@@ -1618,3 +1623,21 @@ body.noanim .ghearts{display:none}
 .couple .cfrow input[type=date]{width:auto}
 .wxopt{display:block;width:100%;text-align:left;margin-top:4px}
 .wxopt.on{border-color:var(--ac);background:color-mix(in srgb,var(--ac) 16%,transparent)}
+/* celular: los botones con ícono solo, a un tamaño que se pueda tocar con el dedo (antes 15-22 px) */
+@media (max-width:700px){
+  .top > .mod.ico{min-width:38px;min-height:38px;justify-content:center}
+  .np-mini > .ico{min-width:40px;min-height:40px;display:inline-grid;place-items:center}
+}
+@media (max-width:700px){
+  #party header .ico{min-width:34px;min-height:34px}
+  #party .preacts button{min-width:36px;min-height:36px}
+  #party .pstars button{min-width:32px;min-height:32px}
+  #party .pemo button{min-height:34px}
+}
+/* ventana mediana (701-980 px): el nombre del tema se esconde (queda el ícono) y el mini reproductor se achica, así
+   entran todos los botones de arriba */
+@media (min-width:701px) and (max-width:980px){
+  .top #tThemeName,.top .tgrp,.top .tsep,.top #tClock{display:none}
+  .top .np-mini{min-width:0;flex:0 1 auto}
+  .top .np-mini .np-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
