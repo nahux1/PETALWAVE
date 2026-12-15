@@ -82,7 +82,7 @@ export async function renderHome() {
   box.innerHTML = `
     <div class="hhero"><h2>${greet()} <span class="petal">❀</span></h2>
       <button class="go rc-home" data-recog>❀ ¿qué suena? <span>reconocé una canción con el micrófono</span></button>
-      <div class="hquick"><button class="cb sm" data-goto="gsearch">${icon('search')} buscar</button><button class="cb sm" data-more="pl:liked">${icon('heart')} me gusta</button><button class="cb sm" data-goto="stats">${icon('stats')} estadísticas</button><button class="cb sm" data-more="hist">${icon('hist')} historial</button><button class="cb sm" data-year>❀ tu ${new Date().getFullYear()}</button></div>
+      <div class="hquick"><button class="cb sm" data-goto="gsearch">${icon('search')} buscar</button><button class="cb sm" data-more="pl:liked">${icon('heart')} me gusta</button><button class="cb sm" data-goto="stats">${icon('stats')} estadísticas</button><button class="cb sm" data-more="hist">${icon('hist')} historial</button><button class="cb sm" data-year>❀ tu ${new Date().getFullYear()}</button><button class="cb sm" data-hx="ask">${icon('sparkle')} ¿qué escucho?</button><button class="cb sm" data-hx="profile">${icon('user')} mi perfil</button><button class="cb sm" data-hx="gifts">${icon('gift')} regalos</button><button class="cb sm" data-hx="couple">${icon('heart')} pareja</button><button class="cb sm" data-hx="mem">${icon('hist')} recuerdos</button><button class="cb sm" data-hx="wx">${icon('cloud')} clima</button></div>
       ${navRow}
       <div class="m">${p.topArtists.length ? 'hoy te puede gustar algo de ' + esc(p.topArtists.slice(0, 2).map((a) => a.name).join(' o ')) : 'escuchá, tocá ♥ y saltá lo que no te guste: Petalwave aprende tus gustos'}</div></div>
     ${empty ? `<div class="hempty"><div class="big">❀</div><h3>Tu música va a aparecer acá</h3><div class="m">Pegá un link de YouTube en <b>descargas</b>, agregá una carpeta con música en <b>ajustes</b> o buscá algo para escuchar online.</div>
@@ -98,6 +98,8 @@ export function initHome() {
     if (goto) { const g = goto.dataset.goto; return g === 'search' || g === 'gsearch' ? bus.emit('gsearch') : bus.emit('ws', g); }
     if (e.target.closest('[data-recog]')) return bus.emit('recognize');
     if (e.target.closest('[data-year]')) return import('./wrapped.js').then((m) => m.showYear());
+    const hx = e.target.closest('[data-hx]');
+    if (hx) { const k = hx.dataset.hx; if (k === 'gifts') return import('./gifts.js').then((m) => m.openGifts()); if (k === 'couple') return import('./gifts.js').then((m) => m.openCouple()); if (k === 'mem') return import('./memories.js').then((m) => m.openMemories()); if (k === 'wx') return import('./weather.js').then((m) => m.setCity()); if (k === 'ask') return import('./ask.js').then((m) => m.askMusic()); if (k === 'profile') return import('./profilecard.js').then((m) => m.showProfile()); }
     const ad = e.target.closest('[data-adapt]');
     if (ad) { const l = pendingLook(); if (ad.dataset.adapt === 'yes' && l) applyLook(l); else dismissLook(); return; }
     const nv = e.target.closest('[data-nav]');

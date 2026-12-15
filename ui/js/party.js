@@ -3,8 +3,15 @@
 // - las PCs/celulares se conectan directo entre sí (WebRTC). Para presentarse usan ntfy.sh (servicio gratis de
 //   mensajes), con los mensajes cifrados (AES-GCM) con el código de la sala: ntfy no puede leer nada.
 // - cada uno escucha la canción desde YouTube Music en su propio Petalwave (no se reenvía audio).
-import { P, api, bus, toast, modal, esc, prompt2, $, isRemote, isCast, ctxMenu, local } from './core.js';
-import { T, remoteTrack } from './data.js';
+import { P, api, bus, toast, modal, esc, prompt2, $, isRemote, isCast, ctxMenu, local, norm } from './core.js';
+import { T, remoteTrack, plOp } from './data.js';
+import { fireworks, countdown, season, specialDay, setRoomSnow } from './fiestas.js';
+import { setFxOverride, currentFx } from './bgfx.js';
+import { REACTS, PICKER, icon, emojify, plain } from './pwemoji.js';
+import { lockSfx } from './sfx.js';
+import { receiveComment } from './tcomments.js';
+import { myPk } from './gifts.js';
+import { addCard, paintCards } from './homecards.js';
 import { engine } from './audio.js';
 import * as player from './player.js';
 
@@ -58,10 +65,14 @@ async function askName() {
   return n;
 }
 
-export async function createParty(pub = false) {
+export async function createParty(pub = false, fixed = null) {
   const name = await askName(); if (!name) return;
-  const code = code6();
-  party = { role: 'host', code, me: 'h' + rid(), name, peers: new Map(), members: new Map(), chat: [], banned: [], public: !!pub, ...(await derive(code)) };
+  const code = fixed && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(fixed.code || '') ? fixed.code : code6();
+  const roomName = fixed && fixed.name ? String(fixed.name).trim().slice(0, 30) : '';
+  party = { role: 'host', code, roomName, me: 'h' + rid(), name, peers: new Map(), members: new Map(), chat: [], banned: [], public: !!pub, ...extrasInit(), ...(await derive(code)) };
+  if (roomName) saveRoom({ code, name: roomName, mine: true });
+  hostTrack = '';
+  setTimeout(onHostTrack, 0);
   party.members.set(party.me, name);
   party.es = listen(onHostSignal);
   renderPanel();
@@ -88,11 +99,12 @@ async function onHostSignal(m) {
   await signal({ t: 'answer', to: m.from, sdp: pc.localDescription });
 }
 
-export async function joinParty(code) {
+export async function joinParty(code, opts = {}) {
   code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^(.{4})/, '$1-');
   if (code.length !== 9) return toast('el código tiene 8 letras y números (como ABCD-1234)', { kind: 'warn' });
   const name = await askName(); if (!name) return;
-  party = { role: 'guest', code, me: 'g' + rid(), name, peers: new Map(), members: new Map(), chat: [], ...(await derive(code)) };
+  lockSfx(true);
+  party = { role: 'guest', code, me: 'g' + rid(), name, peers: new Map(), members: new Map(), chat: [], ...extrasInit(), ...(await derive(code)) };
   const pc = new RTCPeerConnection({ iceServers: ICE });
   const host = { pc, ch: pc.createDataChannel('party', { ordered: true }), name: 'anfitrión' };
   party.peers.set('host', host);
@@ -109,7 +121,12 @@ export async function joinParty(code) {
   await pc.setLocalDescription(await pc.createOffer());
   await waitIce(pc);
   await signal({ t: 'offer', from: party.me, name, uid: myUid(), sdp: pc.localDescription });
-  setTimeout(() => { if (party && party.role === 'guest' && !answered) { toast('no encontré esa sala', { kind: 'err', sub: '¿el código está bien? ¿el que la creó sigue con Petalwave abierto?' }); leaveParty(true); } }, 25000);
+  if (opts.genre) party.genre = opts.genre.id;
+  setTimeout(() => {
+    if (!party || party.role !== 'guest' || answered || party.code !== code) return;
+    if (opts.genre) { leaveParty(true); openGenre(opts.genre, code); return; }   // sala abierta vacía: la abrís vos
+    toast('no encontré esa sala', { kind: 'err', sub: '¿el código está bien? ¿el que la creó sigue con Petalwave abierto?' }); leaveParty(true);
+  }, opts.genre ? 9000 : 25000);
 }
 
 function wire(id, peer) {
@@ -117,10 +134,10 @@ function wire(id, peer) {
   ch.onopen = () => {
     if (!party) return;
     if (party.role === 'guest') { send(ch, { t: 'join', name: party.name }); party.es && party.es.close(); party.es = null; sysMsg('conectado a la sala ✓ · el anfitrión elige la música'); }
-    else { party.members.set(id, peer.name); send(ch, { t: 'welcome', members: [...party.members.values()], chat: party.chat.slice(-30).map((x) => (x.img ? { who: x.who, text: '🖼 imagen' } : x)) }); send(ch, { t: 'reqs', on: P.get('partyReqs') !== false }); if (party.roomBg && party.roomBg.k !== 'none') send(ch, { t: 'bg', ...party.roomBg }); hostNp(ch); broadcastMembers(); sysMsg(peer.name + ' entró', true); }
+    else { party.members.set(id, peer.name); send(ch, { t: 'welcome', members: [...party.members.values()], chat: party.chat.slice(-30).map((x) => (x.img ? { who: x.who, text: '🖼 imagen' } : x)), room: party.roomName || '', host: party.name, karaoke: !!party.karaoke, genre: party.genre || '', game: !!(party.game && party.game.on), guessOpen: !!(party.game && party.game.on && party.game.cur && !party.game.cur.solved), rate: !!(party.rate && party.rate.on) }); send(ch, { t: 'reqs', on: P.get('partyReqs') !== false }); if (party.roomBg && party.roomBg.k !== 'none') send(ch, { t: 'bg', ...party.roomBg }); send(ch, sceneMsg()); hostNp(ch); broadcastMembers(); sysMsg(peer.name + ' entró', true); }
     renderPanel();
   };
-  ch.onclose = () => { if (party && party.role === 'host') dropPeer(id); else if (party) { toast('se cerró la sala', { kind: 'warn' }); leaveParty(true); } };
+  ch.onclose = () => { if (party && party.role === 'host') dropPeer(id); else if (party && party.genre) genreClosed(); else if (party) { toast('se cerró la sala', { kind: 'warn' }); leaveParty(true); } };
   ch.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } onPeer(id, peer, m); };
 }
 const send = (ch, o) => { try { if (ch && ch.readyState === 'open') ch.send(JSON.stringify(o)); } catch {} };
@@ -169,7 +186,12 @@ async function onPeer(id, peer, m) {
   if (!party) return;
   if (party.role === 'host') {
     if (m.t === 'join') { peer.name = String(m.name || peer.name).slice(0, 24); if (isBanned(peer.uid, peer.name)) { peer.kicked = true; send(peer.ch, { t: 'kicked', ban: true }); setTimeout(() => dropPeer(id), 400); return; } party.members.set(id, peer.name); broadcastMembers(); renderPanel(); }
-    if (m.t === 'chat') chat(peer.name, m.text, true);
+    if (m.t === 'chat') { if (guessHit(id, peer.name, m.text)) return; chat(peer.name, m.text, true); }
+    if (m.t === 'react') { const e = String(m.e || ''); if (!REACTS.includes(e) || Date.now() - (peer.reactAt || 0) < 350) return; peer.reactAt = Date.now(); react(peer.name, e, id); }
+    if (m.t === 'rate') rateVote(id, +m.s);
+    if (m.t === 'bentry') battleEntry(id, peer.name, String(m.q || '').slice(0, 120).trim());
+    if (m.t === 'bvote') battleVote(id, String(m.pick || ''));
+    if (m.t === 'tc' && /^[\w-]{11}$/.test(m.v || '') && Date.now() - (peer.tcAt || 0) > 3000) { peer.tcAt = Date.now(); const c = { t: 'tc', who: peer.name, v: m.v, s: +m.s || 0, text: String(m.text || '').slice(0, 140) }; receiveComment(c); toAll(c, id); }
     if (m.t === 'req') ask(id, peer.name, { kind: 'song', q: String(m.q || '').slice(0, 120).trim() });
     if (m.t === 'cmd') ask(id, peer.name, { kind: String(m.c || '') });
     if (m.t === 'nick') {
@@ -183,7 +205,31 @@ async function onPeer(id, peer, m) {
     if (m.t === 'img' && okImg(m.data) && Date.now() - (peer.imgAt || 0) > 3000) { peer.imgAt = Date.now(); chatImg(peer.name, m.data); }
     return;
   }
-  if (m.t === 'welcome') { party.members = new Map(m.members.map((n, i) => [i, n])); party.chat = (m.chat || []).slice(-30); renderPanel(); }
+  if (m.t === 'welcome') {
+    party.members = new Map(m.members.map((n, i) => [i, n])); party.chat = (m.chat || []).slice(-30);
+    party.roomName = String(m.room || '').slice(0, 30);
+    if (m.genre) party.genre = String(m.genre).slice(0, 20);
+    saveRoom({ code: party.code, name: party.roomName || 'sala de ' + String(m.host || m.members[0] || 'un amigo').slice(0, 24), mine: false });
+    if (m.karaoke) setKaraoke(true);
+    if (m.game) { setGuessMode(true); if (m.guessOpen) setGuessHidden(true); }
+    if (m.rate) party.rate.on = true;
+    renderPanel();
+  }
+  if (m.t === 'react') floatReact(String(m.who || ''), String(m.e || ''));
+  if (m.t === 'scene') { party.scene = { fx: String(m.fx || ''), snow: !!m.snow, on: m.on !== false }; applyScene(); }
+  if (m.t === 'fx') onFx(m);
+  if (m.t === 'handoff') party.handoff = { to: String(m.to || '').slice(0, 24) };
+  if (m.t === 'tc') receiveComment(m);
+  if (m.t === 'battle') {
+    if (m.phase === 'collect') { party.battleCollect = true; party.battleView = null; }
+    if (m.phase === 'vote') { party.battleCollect = false; party.battleView = m; party.myVote = ''; }
+    if (m.phase === 'done') { party.battleCollect = false; party.battleView = null; party.myVote = ''; }
+    if ('playing' in m) party.battlePlaying = String(m.playing || '');
+    renderPanel();
+  }
+  if (m.t === 'karaoke') { setKaraoke(!!m.on); sysMsg(m.on ? '🎤 karaoke: el anfitrión abrió la letra para todos' : '🎤 karaoke apagado'); }
+  if (m.t === 'game') { if (m.scores && typeof m.scores === 'object') party.game.scores = Object.fromEntries(Object.entries(m.scores).slice(0, 20).map(([k, v]) => [String(k).slice(0, 24), +v || 0])); if ('on' in m) setGuessMode(!!m.on); if (m.round) setGuessHidden(true); if (m.reveal) setGuessHidden(false); renderPanel(); }
+  if (m.t === 'rate') { if ('on' in m) party.rate.on = !!m.on; if (m.reset) party.rate.mine = 0; renderPanel(); }
   if (m.t === 'members') { party.members = new Map(m.members.map((n, i) => [i, n])); renderPanel(); }
   if (m.t === 'chat') {
     const img = okImg(m.img) ? m.img : '';
@@ -213,7 +259,7 @@ function npMsg() {
   if (!t) return { t: 'np', ytId: '' };
   // las online guardadas de antes pueden no tener ytId: sale del id (yt_XXXXXXXXXXX)
   const ytId = t.ytId || (isRemote(t.id) ? t.id.slice(3) : '');
-  return { t: 'np', ytId, cast: isCast(t.id), title: t.title, artist: t.artist || '', dur: t.duration || engine.duration || 0, pos: engine.time || 0, playing: !engine.paused };
+  return { t: 'np', ytId, cast: isCast(t.id), title: t.title, artist: t.artist || '', dur: t.duration || engine.duration || 0, pos: engine.time || 0, playing: !engine.paused, by: (party && party.by.get(t.id)) || (party && party.role === 'host' ? party.name : '') };
 }
 const hostNp = (ch) => send(ch, npMsg());
 
@@ -270,8 +316,8 @@ function syncWhenLoaded() {
 let warnedLocal = '';
 async function follow(m) {
   const seq = ++following, at = Date.now();
-  party.npText = m.title ? `♪ ${m.title} — ${m.artist}` : 'el anfitrión no está reproduciendo nada';
-  const box = $('#partyNp'); if (box) box.textContent = party.npText;
+  party.npText = m.title ? `♪ ${m.title} — ${m.artist}${m.by ? ' · la puso ' + String(m.by).slice(0, 24) : ''}` : 'el anfitrión no está reproduciendo nada';
+  const box = $('#partyNp'); if (box) box.textContent = party.guessHidden ? '🎮 ¿qué canción es? escribí el nombre en el chat' : party.npText;
   if (!m.title && !m.ytId) return;
   const warn = (sub) => { if (warnedLocal !== m.title) { warnedLocal = m.title; toast('no se puede escuchar esta juntos', { sub, kind: 'warn' }); } };
   if (m.cast) return warn('«' + m.title + '» es una radio o un podcast del anfitrión');
@@ -284,12 +330,12 @@ async function follow(m) {
   const id = 'yt_' + yt;
   if (!T(id)) remoteTrack({ videoId: yt, title: m.title, artists: [m.artist], duration: m.dur });
   last = { m, yt, at };
+  notePlayed(id);
   if (!isCur(yt)) { player.playList([id], 0); syncWhenLoaded(); return; }
   if (loaded()) syncNow();   // si todavía está cargando, la sincroniza syncWhenLoaded
 }
 
 // ---------- imágenes y emojis ----------
-const EMOJIS = ['😀', '😂', '🥹', '😍', '😎', '🤔', '😭', '😡', '🥳', '😴', '👍', '👎', '👏', '🙏', '🙌', '🤘', '🔥', '💯', '❤️', '💔', '✨', '🎉', '🎶', '🎧', '🎤', '🎸', '🥁', '💃', '🕺', '👀', '💀', '🤡', '🌸', '🌙', '⭐', '☕'];
 // solo imágenes de verdad, en data: base64 y chicas (un mensaje del canal no puede pasar de 256 KB)
 const IMG_MAX = 230000;
 const okImg = (d) => typeof d === 'string' && d.length <= IMG_MAX && /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*$/.test(d);
@@ -361,7 +407,7 @@ function notify(kind, who, text) {
   const el = $('#party');
   if (el && !el.classList.contains('min') && !document.hidden && document.hasFocus()) return;
   const ic = kind === 'cmd' ? '⚡ ' : kind === 'img' ? '🖼 ' : '💬 ';
-  toast(ic + (who || 'sala'), { sub: String(text || '').slice(0, 140), ms: kind === 'cmd' ? 5000 : 3000, kind: kind === 'cmd' ? 'warn' : undefined });
+  toast(ic + (who || 'sala'), { sub: plain(text).slice(0, 140), ms: kind === 'cmd' ? 5000 : 3000, kind: kind === 'cmd' ? 'warn' : undefined });
 }
 
 // pedidos: el anfitrión busca en YouTube Music y la pone después de la actual
@@ -401,6 +447,7 @@ async function request(who, q, pid) {
       if (!it) { tell(pid, `no encontré «${q}»`); return; }
     }
     const t = T('yt_' + it.videoId) || remoteTrack(it);
+    party.by.set(t.id, who);
     player.playNext([t.id]);
     sysMsg(`🎵 «${t.title}» — ${t.artist}: suena después de esta`, true, 'cmd');
   } catch { tell(pid, `no pude buscar «${q}»`); }
@@ -415,12 +462,19 @@ const CMDS = [
   { re: /^\/(anterior|prev|volver)$/i, kind: 'prev', help: '/anterior — vuelve a la anterior' },
   { re: /^\/(pausa|pausar|pause)$/i, kind: 'pause', help: '/pausa — pausa la música' },
   { re: /^\/(play|seguir|reanudar|dale)$/i, kind: 'play', help: '/play — la música sigue' },
+  { re: /^\/(adivina|adiviná|juego)$/i, kind: 'game', help: '/adivina — juego: adiviná la canción (anfitrión)' },
+  { re: /^\/(calificar|estrellas|rating)$/i, kind: 'rate', help: '/calificar — ronda de estrellas (anfitrión)' },
+  { re: /^\/(karaoke|letra)$/i, kind: 'karaoke', help: '/karaoke — la letra para todos (anfitrión)' },
+  { re: /^\/(puntos|tabla)$/i, kind: 'score', help: '/puntos — tabla del juego' },
+  { re: /^\/(fuegos|fuego)$/i, kind: 'fw', help: '/fuegos — fuegos artificiales para todos' },
+  { re: /^\/(batalla|battle)$/i, kind: 'battle', help: '/batalla — batalla de canciones (anfitrión)' },
+  { re: /^\/(b|entro|competir)\s+(.+)/i, kind: 'bentry', help: '/b canción — mandar tu canción a la batalla' },
   { re: /^\/(ayuda|comandos|help|\?)$/i, kind: 'help', help: '/ayuda — muestra esta lista' },
 ];
 const CMD_TXT = { skip: 'saltar la canción', prev: 'volver a la anterior', pause: 'pausar la música', play: 'que la música siga' };
 const KINDS = ['song', 'skip', 'prev', 'pause', 'play'];
 function parseCmd(text) {
-  for (const c of CMDS) { const m = c.re.exec(text); if (m) return { kind: c.kind, q: c.kind === 'song' ? m[2].trim() : '' }; }
+  for (const c of CMDS) { const m = c.re.exec(text); if (m) return { kind: c.kind, q: c.kind === 'song' || c.kind === 'bentry' ? m[2].trim() : '' }; }
   return /^\/\S/.test(text) ? { kind: 'unknown' } : null;
 }
 const label = (c) => (c.kind === 'song' ? `«${c.q}»` : CMD_TXT[c.kind]);
@@ -476,11 +530,33 @@ export function leaveParty(quiet) {
   if (party.role === 'host') toAll({ t: 'chat', who: '', text: 'el anfitrión cerró la sala', sys: true });
   for (const p of party.peers.values()) { try { p.ch && p.ch.close(); } catch {} try { p.pc.close(); } catch {} }
   try { party.es && party.es.close(); } catch {}
-  const wasPublic = party.role === 'host' && party.public;
-  party = null; last = null; clearInterval(syncT);
+  const wasHost = party.role === 'host', wasPublic = wasHost && party.public;
+  const keep = { played: party.played.slice(), name: party.roomName, code: party.code };
+  if (wasHost && party.game && party.game.on) endGuess(true);
+  if (wasHost && party.rate && party.rate.on) endRating(true);
+  if (party.battle) party.battle.tok++;
+  setKaraoke(false); setGuessMode(false);
+  party = null; hostTrack = '';
+  applyScene();
+  lockSfx(false); last = null; clearInterval(syncT);
   if (wasPublic) lobbySoon();
   renderPanel();
-  if (!quiet) toast('saliste de la sala');
+  if (!quiet) toast(wasHost ? 'cerraste la sala' : 'saliste de la sala');
+  savePlayed(keep);
+}
+
+// botón "salir de la sala" (y la ✕ de arriba): pregunta antes, porque el anfitrión la cierra para todos
+async function askLeave() {
+  if (!party) return;
+  const host = party.role === 'host', n = party.peers.size;
+  const r = await modal({
+    title: host && party.genre ? '🚪 salir de la sala abierta' : host ? '🚪 cerrar la sala' : '🚪 salir de la sala',
+    html: host && party.genre ? '<p>La sala sigue: el control pasa a otra persona y la música continúa para todos.</p>' : host
+      ? `<p>Se cierra la sala para todos${n ? ` (${n === 1 ? 'hay 1 invitado' : `hay ${n} invitados`})` : ''}.</p><p class="m">La música sigue sonando en tu Petalwave.</p>`
+      : `<p>Dejás de escuchar con la sala. Podés volver a entrar con el mismo código mientras siga abierta.</p>`,
+    actions: [{ label: 'cancelar', value: null }, { label: host && !party.genre ? 'cerrar la sala' : 'salir', primary: true, value: 'leave' }],
+  });
+  if (r === 'leave') { if (host && party.genre && party.peers.size) { handoff(); setTimeout(() => leaveParty(), 400); } else leaveParty(); }
 }
 
 // ---------- panel ----------
@@ -491,28 +567,42 @@ function renderPanel() {
   if (!el) { el = document.createElement('div'); el.id = 'party'; document.body.appendChild(el); dragPanel(el); sizePanel(el); applySize(el); }
   $('#tParty') && $('#tParty').classList.add('on');
   const host = party.role === 'host';
-  el.innerHTML = `<div class="pbg"></div><div class="pgrip" title="arrastrá para agrandar o achicar el chat (doble clic: tamaño normal)"></div><header><b>👥 ${host ? 'tu sala' : 'en la sala'}</b>${host ? `<small class="ptype" title="${party.public ? 'sala pública: aparece en la lista de conectados' : 'sala privada: solo se entra con el código'}">${party.public ? '🌐' : '🔒'}</small>` : ''}<code title="copiar código">${esc(party.code)}</code><span class="sp"></span><button class="ico" data-pa="cfg" title="apodo, fondo y avisos">⚙</button><button class="ico" data-pa="help" title="comandos del chat">?</button><button class="ico" data-pa="min" title="achicar">–</button><button class="ico" data-pa="leave" title="salir">✕</button></header>
+  el.innerHTML = `<div class="pbg"></div><div class="pgrip" title="arrastrá para agrandar o achicar el chat (doble clic: tamaño normal)"></div><header><b>👥 ${party.roomName ? esc(party.roomName) : host ? 'tu sala' : 'en la sala'}</b>${host ? `<small class="ptype" title="${party.public ? 'sala pública: aparece en la lista de conectados' : 'sala privada: solo se entra con el código'}">${party.public ? '🌐' : '🔒'}</small>` : ''}<code title="copiar código">${esc(party.code)}</code><span class="sp"></span>${!host && party.scene && party.scene.on && ((party.scene.fx && party.scene.fx !== 'none') || party.scene.snow) ? `<button class="ico pscene${P.get('partySceneOff') === true ? ' off' : ''}" data-pa="scene" title="${P.get('partySceneOff') === true ? 'fondo sincronizado apagado: tocá para ver el fondo de la sala' : 'fondo sincronizado con la sala: tocá para volver al tuyo'}">🎨</button>` : ''}<button class="ico" data-pa="cfg" title="apodo, fondo y avisos">⚙</button><button class="ico" data-pa="help" title="comandos del chat">?</button><button class="ico" data-pa="min" title="achicar">–</button><button class="ico" data-pa="leave" title="${host ? 'cerrar la sala' : 'salir de la sala'}">✕</button></header>
     <div class="pbody">
       <div class="pmem">${memberChips(host) || '<span class="m">esperando…</span>'}</div>
       ${host && party.banned.length ? `<div class="pban">bloqueados: ${party.banned.map((b, i) => `<span>${esc(b.name)} <button class="ico" data-unban="${i}" title="dejar que vuelva a entrar">desbloquear</button></span>`).join('')}</div>` : ''}
-      ${host ? `<div class="m">lo que pongas lo escuchan todos</div><label class="pauto"><input type="checkbox" id="partyReqsOn"${P.get('partyReqs') !== false ? ' checked' : ''}> permitir pedidos de los invitados</label><label class="pauto"${P.get('partyReqs') === false ? ' hidden' : ''}><input type="checkbox" id="partyAuto"${P.get('partyAuto') === true ? ' checked' : ''}> aceptarlos sin preguntar</label><div class="preqs" id="partyReqs" hidden></div>` : `<div class="m" id="partyNp">${esc(party.npText || 'esperando al anfitrión…')}</div>${party.reqsOff ? '<div class="m">🚫 el anfitrión desactivó los pedidos</div>' : ''}`}
+      ${host ? `<div class="m" id="partyNp">${esc(hostNpText())}</div><div class="ptools"><button type="button" class="cb sm${party.karaoke ? ' on' : ''}" data-pt="karaoke" title="abre la letra para todos, grande">🎤 karaoke</button><button type="button" class="cb sm${party.game.on ? ' on' : ''}" data-pt="game" title="en cada canción, el primero que escribe el nombre en el chat suma un punto">🎮 adiviná</button><button type="button" class="cb sm${party.rate.on ? ' on' : ''}" data-pt="rate" title="cada uno le pone de 1 a 5 estrellas a la que suena">⭐ calificar</button><button type="button" class="cb sm${P.get('partySceneShare') !== false ? ' on' : ''}" data-pt="battle" title="batalla de canciones: cada uno manda una, se enfrentan de a dos y la sala vota">⚔ batalla</button><button type="button" class="cb sm${P.get('partySceneShare') !== false ? ' on' : ''}" data-pt="scene" title="los invitados ven tu fondo animado (y la nieve en Navidad y Año Nuevo); cada uno lo puede apagar con 🎨">🎨 fondo para todos</button></div><label class="pauto"><input type="checkbox" id="partyReqsOn"${P.get('partyReqs') !== false ? ' checked' : ''}> permitir pedidos de los invitados</label><label class="pauto"${P.get('partyReqs') === false ? ' hidden' : ''}><input type="checkbox" id="partyAuto"${P.get('partyAuto') === true ? ' checked' : ''}> aceptarlos sin preguntar</label><div class="preqs" id="partyReqs" hidden></div>` : `<div class="m" id="partyNp">${esc(party.guessHidden ? '🎮 ¿qué canción es? escribí el nombre en el chat' : party.npText || 'esperando al anfitrión…')}</div>${party.reqsOff ? '<div class="m">🚫 el anfitrión desactivó los pedidos</div>' : ''}`}
+      <div class="pfz" id="partyFz" hidden></div>
+      ${battleHtml(host)}
+      ${party.game.on ? `<div class="pgame">🎮 adiviná la canción${scoreLine() ? ' · ' + esc(scoreLine()) : ''}</div>` : ''}
+      ${party.rate.on ? `<div class="pstars" title="tu calificación de la que suena">${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="ico${party.rate.mine >= n ? ' on' : ''}" data-star="${n}">★</button>`).join('')}<span class="m">${party.rate.mine ? 'le pusiste ' + party.rate.mine : 'calificá la que suena'}</span></div>` : ''}
       <div class="pchat" id="partyChat"></div>
-      <div class="pemo" id="partyEmo" hidden>${EMOJIS.map((x) => `<button type="button" class="ico">${x}</button>`).join('')}</div>
-      <form class="pin"><button type="button" class="ico" data-pa="emo" title="emojis">😊</button><button type="button" class="ico" data-pa="img" title="mandar una imagen (también podés pegarla con Ctrl+V)">🖼</button><input type="file" id="partyFile" accept="image/*" hidden><input id="partyIn" maxlength="300" placeholder="${host ? 'escribí algo, o /ayuda' : 'escribí, o /ayuda para ver los comandos'}" autocomplete="off"><button class="go" type="submit">↵</button></form>
+      <div class="preacts">${REACTS.map((e) => `<button type="button" class="ico" data-react="${e}" title="${e === 'fuegos' ? 'fuegos artificiales para todos' : 'reaccionar'}">${icon(e)}</button>`).join('')}</div>
+      <div class="pemo" id="partyEmo" hidden>${PICKER.map((x) => `<button type="button" class="ico" data-emo=":${x}:">${icon(x)}</button>`).join('')}</div>
+      <form class="pin"><button type="button" class="ico" data-pa="emo" title="emojis de Petalwave">${icon('flor')}</button><button type="button" class="ico" data-pa="img" title="mandar una imagen (también podés pegarla con Ctrl+V)">🖼</button><input type="file" id="partyFile" accept="image/*" hidden><input id="partyIn" maxlength="300" placeholder="${host ? 'escribí algo, o /ayuda' : 'escribí, o /ayuda para ver los comandos'}" autocomplete="off"><button class="go" type="submit">↵</button></form>
+      <button type="button" class="pleave" data-pa="leave2">🚪 ${host ? 'cerrar la sala' : 'salir de la sala'}</button>
     </div>`;
   el.querySelector('code').onclick = () => navigator.clipboard.writeText(party.code).then(() => toast('código copiado'));
-  el.querySelector('[data-pa="leave"]').onclick = () => leaveParty();
+  el.querySelector('[data-pa="leave"]').onclick = () => askLeave();
+  el.querySelector('[data-pa="leave2"]').onclick = () => askLeave();
   el.querySelector('[data-pa="min"]').onclick = () => { el.classList.toggle('min'); placePanel(el, P.get('partyPos')); };
   el.querySelector('[data-pa="help"]').onclick = () => showHelp();
+  const sc = el.querySelector('[data-pa="scene"]'); if (sc) sc.onclick = () => { const off = P.get('partySceneOff') !== true; P.set('partySceneOff', off); applyScene(); toast(off ? 'ves tu fondo' : 'ves el fondo de la sala', { ms: 1600 }); renderPanel(); };
+  el.querySelector('.preacts').onclick = (e) => { const b = e.target.closest('[data-react]'); if (b) sendReact(b.dataset.react); };
+  const st = el.querySelector('.pstars'); if (st) st.onclick = (e) => { const b = e.target.closest('[data-star]'); if (b) myStars(+b.dataset.star); };
+  const tl = el.querySelector('.ptools'); if (tl) tl.onclick = (e) => { const b = e.target.closest('[data-pt]'); if (!b) return; const k = b.dataset.pt; if (k === 'karaoke') toggleKaraoke(); if (k === 'game') toggleGuess(); if (k === 'rate') toggleRating(); if (k === 'battle') battleStart(); if (k === 'brun') battleRun(); if (k === 'scene') { const on = P.get('partySceneShare') === false; P.set('partySceneShare', on); toAll(sceneMsg()); sysMsg(on ? '🎨 los invitados ven tu fondo' : '🎨 dejaste de compartir tu fondo'); renderPanel(); } };
+  el.querySelectorAll('[data-bv]').forEach((b) => (b.onclick = () => myBattleVote(b.dataset.bv)));
+  const br = el.querySelector('.pbattle [data-pt="brun"]'); if (br) br.onclick = () => battleRun();
+  paintFz();
   el.querySelector('[data-pa="cfg"]').onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); chatMenu(r.left, r.bottom + 4); };
   applyBg(el);
   const emo = el.querySelector('#partyEmo'), inp = el.querySelector('#partyIn'), file = el.querySelector('#partyFile');
   el.querySelector('[data-pa="emo"]').onclick = () => { emo.hidden = !emo.hidden; };
   emo.onclick = (e) => {
-    const b = e.target.closest('button'); if (!b) return;
-    const a = inp.selectionStart ?? inp.value.length, z = inp.selectionEnd ?? a;
-    inp.value = (inp.value.slice(0, a) + b.textContent + inp.value.slice(z)).slice(0, 300);
-    inp.focus(); inp.selectionStart = inp.selectionEnd = Math.min(300, a + b.textContent.length);
+    const b = e.target.closest('[data-emo]'); if (!b) return;
+    const code = b.dataset.emo, a = inp.selectionStart ?? inp.value.length, z = inp.selectionEnd ?? a;
+    inp.value = (inp.value.slice(0, a) + code + inp.value.slice(z)).slice(0, 300);
+    inp.focus(); inp.selectionStart = inp.selectionEnd = Math.min(300, a + code.length);
   };
   el.querySelector('[data-pa="img"]').onclick = () => file.click();
   file.onchange = () => { const f = file.files && file.files[0]; file.value = ''; if (f) sendImage(f); };
@@ -556,6 +646,14 @@ function renderPanel() {
     const c = parseCmd(text);
     if (c) {
       if (c.kind === 'help') return showHelp();
+      if (c.kind === 'fw') return sendReact('fuegos');
+      if (c.kind === 'bentry') { if (host) return battleEntry(party.me, party.name, c.q); send(party.peers.get('host').ch, { t: 'bentry', q: shortReq(c.q) }); sysMsg('⚔ mandaste «' + c.q + '» a la batalla', false, 'cmd'); return; }
+      if (c.kind === 'battle') { if (!host) return sysMsg('la batalla la arranca el anfitrión'); return battleStart(); }
+      if (c.kind === 'score') return sysMsg(party.game.on || Object.keys(party.game.scores).length ? '🏆 ' + (scoreLine() || 'nadie sumó puntos todavía') : 'no hay ningún juego en marcha');
+      if (['game', 'rate', 'karaoke'].includes(c.kind)) {
+        if (!host) return sysMsg('eso lo maneja el anfitrión');
+        return c.kind === 'game' ? toggleGuess() : c.kind === 'rate' ? toggleRating() : toggleKaraoke();
+      }
       if (c.kind === 'unknown') return sysMsg('no conozco ese comando · escribí /ayuda para ver la lista');
       if (host) return runCmd(party.name, c);
       if (party.reqsOff) return sysMsg('el anfitrión desactivó los pedidos por ahora');
@@ -702,6 +800,7 @@ function chatMenu(x, y) {
       { label: (bg === 'img' ? '● ' : '○ ') + 'imagen o GIF tuyo…', fn: pickBg },
     ] },
     { label: (snd ? '🔔' : '🔕') + ' sonidos de aviso: ' + (snd ? 'sí' : 'no'), fn: () => { P.set('partySounds', !snd); toast('sonidos de aviso: ' + (!snd ? 'sí' : 'no')); if (!snd) beep('msg'); } },
+    { label: (P.get('partySavePl') !== false ? '📼' : '⏹') + ' guardar lo que sonó como playlist al salir: ' + (P.get('partySavePl') !== false ? 'sí' : 'no'), fn: () => { const v = P.get('partySavePl') === false; P.set('partySavePl', v); toast('playlist de la juntada: ' + (v ? 'se guarda al salir' : 'no se guarda')); } },
     { label: '⤢ tamaño normal del chat', fn: () => { P.set('partySize', null); const el = $('#party'); if (el) { applySize(el); placePanel(el, P.get('partyPos')); } } },
   ]);
 }
@@ -761,7 +860,7 @@ function renderChat() {
   const c = $('#partyChat'); if (!c || !party) return;
   c.innerHTML = party.chat.slice(-60).map((m) => m.sys ? (m.kind === 'cmd' ? `<div class="pcmd">⚡ ${esc(m.text)}</div>` : `<div class="psys">${esc(m.text)}</div>`)
     : m.img && okImg(m.img) ? `<div>${whoTag(m.who)}<br><img class="pimg" src="${esc(m.img)}" data-who="${esc(m.who)}" alt="imagen"></div>`
-    : `<div>${whoTag(m.who)} ${esc(m.text)}</div>`).join('');
+    : `<div>${whoTag(m.who)} ${emojify(esc(m.text))}</div>`).join('');
   c.querySelectorAll('img.pimg').forEach((im) => { if (!im.complete) im.onload = () => { c.scrollTop = c.scrollHeight; }; });
   c.scrollTop = c.scrollHeight;
 }
@@ -794,7 +893,7 @@ async function lobbyBeat() {
   clearTimeout(lobby.soonT); lobby.soonT = 0;
   const id = beatId(); if (!id) return;
   lobby.lastBeat = Date.now(); lobby.sentId = id;
-  await lobbyPost(lobbyOn() ? { t: 'here', uid: id, name: P.get('partyName'), room: myRoom() } : { t: 'here', uid: id, anon: 1 });
+  await lobbyPost(lobbyOn() ? { t: 'here', uid: id, name: P.get('partyName'), room: myRoom(), pk: await myPk().catch(() => ''), np: myNp() } : { t: 'here', uid: id, anon: 1 });
 }
 // algo cambió (sala nueva, alguien entró): se avisa pronto, pero nunca más de una vez cada 20 s
 function lobbySoon() {
@@ -825,7 +924,8 @@ async function startLobby() {
         if (o.anon) lobby.people.set(o.uid, { anon: true, at });
         else if (typeof o.name === 'string' && o.name.trim()) {
           const r = o.room && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(o.room.code || '') ? { code: o.room.code, n: Math.max(1, Math.min(13, +o.room.n || 1)), max: 13 } : null;
-          lobby.people.set(o.uid, { name: o.name.trim().slice(0, 24), room: r, at });
+          const np = o.np && /^[\w-]{11}$/.test(o.np.v || '') ? { v: o.np.v, ti: String(o.np.ti || '').slice(0, 80), a: String(o.np.a || '').slice(0, 60) } : null;
+          lobby.people.set(o.uid, { name: o.name.trim().slice(0, 24), room: r, at, pk: typeof o.pk === 'string' && /^[\w-]{86,90}$/.test(o.pk) ? o.pk : '', np });
         }
       }
       lobbyViews();
@@ -846,12 +946,45 @@ function renderOnline() {
   n.textContent = total + (total === 1 ? ' conectado' : ' conectados');
   n.parentElement.title = `${total} ${total === 1 ? 'persona conectada' : 'personas conectadas'} a Petalwave ahora (${named.length} con nombre) · clic: escuchar juntos`;
 }
+// --- 7. qué escuchan tus amigos: si aparecés con tu nombre, se cuenta lo que suena (se puede apagar) ---
+function myNp() {
+  if (P.get('shareNp') === false) return null;
+  const t = player.current(); if (!t || !t.ytId || engine.paused) return null;
+  return { v: t.ytId, ti: String(t.title || '').slice(0, 80), a: String(t.artist || '').slice(0, 60) };
+}
+// al cambiar de canción se avisa, pero como mucho una vez cada 5 min y hasta 120 avisos por día: ntfy.sh limita los
+// mensajes por día y por conexión, y se comparte con Juntos y los regalos
+function beatBudget() {
+  const day = new Date().toDateString(), b = local.get('pw-npbeats', {}) || {};
+  if (b.day !== day) { b.day = day; b.n = 0; }
+  if (b.n >= 120) return false;
+  b.n++; local.set('pw-npbeats', b); return true;
+}
+let npAt = 0, npT = 0;
+function npSoon() {
+  if (!lobbyOn() || P.get('shareNp') === false) return;
+  clearTimeout(npT);
+  npT = setTimeout(() => { if (!beatBudget()) return; npAt = Date.now(); lobbyBeat(); }, Math.max(4000, 300e3 - (Date.now() - npAt)));
+}
+bus.on('np', npSoon);
+function listenWith(x) {
+  if (!x || !x.np) return;
+  if (x.room) { $('#modal').click(); setTimeout(() => joinParty(x.room.code), 60); return; }
+  const id = 'yt_' + x.np.v;
+  if (!T(id)) remoteTrack({ videoId: x.np.v, title: x.np.ti, artists: [x.np.a] });
+  player.playList([id], 0);
+  toast(`🎵 escuchando lo mismo que ${x.name}`, { sub: x.np.ti });
+}
+export const lobbyPeople = () => lobbyList().named.map((x) => ({ name: x.name, pk: x.pk, np: x.np, room: x.room }));
+export const friendsNow = () => lobbyList().named.filter((x) => x.np);
+export { listenWith };
+
 function lobbyHtml() {
   const { named, anon } = lobbyList();
   const rooms = named.filter((x) => x.room).length;
   const rows = named.map((x) => `<div class="lbrow"><span class="dot"></span><b style="color:${colorOf(x.name)}">${esc(x.name)}</b>${x.room
     ? `<span class="m">🌐 sala pública · ${x.room.n}/${x.room.max}</span><button class="cb" data-lbjoin="${esc(x.room.code)}"${x.room.n >= x.room.max ? ' disabled title="está llena"' : ''}>unirme</button>`
-    : '<span class="m">conectado</span>'}</div>`).join('');
+    : x.np ? `<span class="m" title="${esc(x.np.ti + ' — ' + x.np.a)}">🎵 ${esc(x.np.ti)}</span><button class="cb" data-lbnp="${esc(x.np.v)}" title="escuchar lo mismo">▶</button>` : '<span class="m">conectado</span>'}${x.pk ? `<button class="ico" data-lbgift="${esc(x.name)}" title="regalarle una canción">🎁</button>` : ''}</div>`).join('');
   const more = anon ? `<div class="lbrow"><span class="dot anon"></span><span class="m">👤 ${named.length ? 'y ' : ''}${anon} ${anon === 1 ? 'persona' : 'personas'}${named.length ? ' más' : ''} sin mostrar su nombre</span></div>` : '';
   return `<div class="lbhd">🟢 conectados ahora: <b>${named.length + anon}</b>${rooms ? ` · salas públicas: <b>${rooms}</b>` : ''}</div>` +
     ((rows + more) || `<div class="m">${lobby.es ? 'por ahora no hay nadie más conectado' : 'buscando…'}</div>`);
@@ -867,15 +1000,28 @@ export async function openParty() {
       <p class="m">El que crea la sala elige la música; los demás entran con el código (o desde la lista, si la sala es pública) y pueden pedir canciones. Cada uno la escucha desde YouTube Music en su Petalwave.</p>
       <div class="lbnick" data-noenter>tu apodo <input id="lbNickIn" class="inp" maxlength="24" placeholder="¿cómo te ven los demás?" value="${esc(P.get('partyName') || '')}" data-nofocus><button class="cb" id="lbNickB">guardar</button></div>
       <label class="lbon"><input type="checkbox" id="lbOn"${lobbyOn() ? ' checked' : ''} data-nofocus> mostrar mi nombre <span class="m">(los que usan Petalwave ven tu nombre y tus salas públicas)</span></label>
+      <label class="lbon" id="lbNpRow"${lobbyOn() ? '' : ' hidden'}><input type="checkbox" id="lbNp"${P.get('shareNp') !== false ? ' checked' : ''} data-nofocus> mostrar lo que estoy escuchando <span class="m">(tus amigos lo ven y pueden escuchar lo mismo)</span></label>
       <label class="lbon" id="lbAnonRow"${lobbyOn() ? ' hidden' : ''}><input type="checkbox" id="lbAnon"${P.get('partyAnon') !== false ? ' checked' : ''} data-nofocus> contar como conectado sin mostrar mi nombre <span class="m">(solo suma uno al número de conectados)</span></label>
       <div class="lobby" id="lbBox">${lobbyHtml()}</div>
+      <div class="lobby" id="lbGenres">${genresHtml()}</div>
+      <div class="lobby" id="lbRooms"${myRooms().length ? '' : ' hidden'}>${roomsHtml()}</div>
       <div class="cfrow"><span>tengo un código</span><input id="pcode" class="inp" style="width:130px;text-transform:uppercase" placeholder="ABCD-1234" maxlength="9" data-nofocus></div>
+      <div class="cfrow"><span>nombre de la sala <span class="m">(opcional: queda guardada en «mis salas» y siempre tiene el mismo código)</span></span><input id="pRoomName" class="inp" style="width:150px" maxlength="30" placeholder="los pibes" data-nofocus></div>
       <label class="lbon"><input type="checkbox" id="pPub"${P.get('partyPublic') === true ? ' checked' : ''} data-nofocus> crear la sala como <b>pública</b> <span class="m">(aparece en la lista; si no, es privada: solo con el código)</span></label>`,
     actions: [{ label: 'cancelar', value: null }, { label: 'unirme', fn: (box) => 'join:' + box.querySelector('#pcode').value },
-      { label: 'crear una sala', primary: true, fn: (box) => { const pub = box.querySelector('#pPub').checked; P.set('partyPublic', pub); return pub ? 'create:pub' : 'create'; } },
-      { label: '', fn: (box) => 'join:' + (box.dataset.pick || '') }],
+      { label: 'crear una sala', primary: true, fn: (box) => { const pub = box.querySelector('#pPub').checked; P.set('partyPublic', pub); const n = box.querySelector('#pRoomName').value.trim(); return { k: 'create', pub, name: n }; } },
+      { label: '', fn: (box) => 'join:' + (box.dataset.pick || '') },
+      { label: '', fn: (box) => ({ k: 'reopen', code: box.dataset.pick || '' }) }],
     onOpen: (box) => {
       box.querySelector('.mact [data-i="3"]').hidden = true;   // botón escondido: lo usan los "unirme" de la lista
+      box.querySelector('.mact [data-i="4"]').hidden = true;   // y este, «abrir de nuevo» una sala tuya guardada
+      paintGenreCounts(box);
+      box.querySelector('#lbGenres').onclick = (e) => { const b = e.target.closest('[data-genre]'); if (!b) return; $('#modal').click(); setTimeout(() => joinGenre(b.dataset.genre), 60); };
+      box.querySelector('#lbRooms').onclick = (e) => {
+        const f = e.target.closest('[data-forget]'); if (f) { forgetRoom(f.dataset.forget); const rb = box.querySelector('#lbRooms'); rb.innerHTML = roomsHtml(); rb.hidden = !myRooms().length; return; }
+        const b = e.target.closest('[data-room]'); if (!b) return;
+        box.dataset.pick = b.dataset.room; box.querySelector(`.mact [data-i="${b.dataset.mine ? 4 : 3}"]`).click();
+      };
       view = () => { const b = box.querySelector('#lbBox'); if (b && !$('#modal').hidden) b.innerHTML = lobbyHtml(); else lobby.views.delete(view); };
       lobby.views.add(view);
       const tick = setInterval(() => { if ($('#modal').hidden) { clearInterval(tick); lobby.views.delete(view); } else view(); }, 15000);
@@ -885,23 +1031,424 @@ export async function openParty() {
           P.set('partyOnline', true); toast('ahora los demás ven tu nombre');
         }
         else { P.set('partyOnline', false); toast(P.get('partyAnon') !== false ? 'ahora contás como conectado, sin tu nombre' : 'ya no aparecés como conectado'); }
-        box.querySelector('#lbAnonRow').hidden = e.target.checked;
+        box.querySelector('#lbAnonRow').hidden = e.target.checked; box.querySelector('#lbNpRow').hidden = !e.target.checked;
         lobbyApply();
       };
       const nickIn = box.querySelector('#lbNickIn');
       const saveNick = async () => { const v = nickIn.value.trim(); if (!v) { toast('escribí un apodo'); return false; } return changeNick(v); };
       box.querySelector('#lbNickB').onclick = saveNick;
       nickIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveNick(); });
+      box.querySelector('#lbNp').onchange = (e) => { P.set('shareNp', e.target.checked); lobbyBeat(); toast(e.target.checked ? 'tus amigos ven lo que escuchás' : 'ya no se muestra lo que escuchás'); };
       box.querySelector('#lbAnon').onchange = (e) => { P.set('partyAnon', e.target.checked); lobbyApply(); toast(e.target.checked ? 'contás como conectado, sin tu nombre' : 'ya no contás como conectado'); };
       box.querySelector('#lbBox').onclick = (e) => {
+        const n = e.target.closest('[data-lbnp]'); if (n) { const x = lobbyList().named.find((y) => y.np && y.np.v === n.dataset.lbnp); if (x) listenWith(x); return; }
+        const g = e.target.closest('[data-lbgift]'); if (g) { $('#modal').click(); setTimeout(() => import('./gifts.js').then((m) => m.sendGift({ kind: 'song' })), 60); return; }
         const b = e.target.closest('[data-lbjoin]'); if (!b || b.disabled) return;
         box.dataset.pick = b.dataset.lbjoin; box.querySelector('.mact [data-i="3"]').click();
       };
     },
   });
   if (view) lobby.views.delete(view);
-  if (r === 'create' || r === 'create:pub') createParty(r === 'create:pub');
+  if (r && r.k === 'create') createParty(r.pub, r.name ? { name: r.name } : null);
+  else if (r && r.k === 'reopen') { const x = myRooms().find((y) => y.code === r.code); if (x) createParty(P.get('partyPublic') === true, x); }
   else if (typeof r === 'string' && r.startsWith('join:') && r.length > 5) joinParty(r.slice(5));
+}
+
+// ---------- extras de la sala ----------
+// reacciones flotantes, quién puso cada canción, karaoke y fuegos para todos, "adiviná la canción",
+// ronda de estrellas, la playlist de la juntada y salas guardadas con nombre
+function extrasInit() {
+  return { by: new Map(), played: [], karaoke: false, game: { on: false, scores: {}, cur: null, round: 0 }, rate: { on: false, cur: null, results: [], mine: 0 }, fwAt: 0, guessHidden: false };
+}
+
+// --- 5. reacciones flotantes (suben por la pantalla de todos) ---
+function floatReact(who, e) {
+  if (!REACTS.includes(e)) return;
+  if (e === 'fuegos') return;   // los fuegos van por su lado (onFx)
+  if (document.querySelectorAll('.preact').length > 24) return;
+  const el = document.createElement('div');
+  el.className = 'preact';
+  el.innerHTML = `${icon(e, 'big')}${who ? `<small style="color:${colorOf(who)}">${esc(who)}</small>` : ''}`;
+  el.style.left = (8 + Math.random() * 78) + 'vw';
+  el.style.setProperty('--sway', (Math.random() * 60 - 30).toFixed(0) + 'px');
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 3200);
+}
+function react(who, e, except) {
+  if (!party || party.role !== 'host') return;
+  if (e === 'fuegos') {
+    if (Date.now() - party.fwAt < 10000) return;   // como mucho unos fuegos cada 10 s
+    party.fwAt = Date.now();
+    toAll({ t: 'fx', k: 'fw', who });
+    onFx({ k: 'fw', who });
+    return;
+  }
+  floatReact(who, e);
+  toAll({ t: 'react', who, e }, except);
+}
+let reactAt = 0;
+function sendReact(e) {
+  if (!party || !REACTS.includes(e) || Date.now() - reactAt < 350) return;
+  reactAt = Date.now();
+  if (party.role === 'host') return react(party.name, e);
+  send(party.peers.get('host').ch, { t: 'react', e });
+  floatReact(party.name, e);
+}
+
+// --- 7. fuegos para toda la sala (con 🎆 o /fuegos, y a las 00:00 de año nuevo los del anfitrión) ---
+function onFx(m) {
+  if (m.k === 'fw') { fireworks(5000); if (m.who) sysMsg(`🎆 ${String(m.who).slice(0, 24)} tiró fuegos artificiales`); }
+  if (m.k === 'ny') {
+    const y = +m.y || new Date().getFullYear();
+    if (P.get('fiestasNy') === y) return;   // ya los viste en tu Petalwave
+    P.set('fiestasNy', y);
+    fireworks(15000);
+    toast(`🎆 ¡feliz ${y}!`, { sub: 'con toda la sala', ms: 9000 });
+  }
+}
+bus.on('fiestas:ny', (y) => { if (party && party.role === 'host') toAll({ t: 'fx', k: 'ny', y }); });
+// cuenta regresiva de fiestas también en el chat (la última noche del año)
+function paintFz() {
+  const el = $('#partyFz'); if (!el) return;
+  const c = season() === 'ny' && new Date().getMonth() === 11 && P.get('fiestas') !== false ? countdown() : null;
+  el.hidden = !c; if (c) el.textContent = c.title + ' · ' + c.line;
+}
+setInterval(() => { if (party) paintFz(); }, 1000);
+
+// --- fondo sincronizado: el efecto animado del anfitrión (y la nieve en los días especiales) para toda la sala ---
+// Cada invitado lo apaga con un toque en 🎨 (vuelve a su fondo); el anfitrión elige si lo comparte.
+function sceneMsg() {
+  const on = P.get('partySceneShare') !== false;
+  return { t: 'scene', on, fx: on ? currentFx() : 'none', snow: on && !!specialDay() && P.get('fiestas') !== false };
+}
+function applyScene() {
+  const sc = party && party.role === 'guest' && party.scene;
+  const use = !!(sc && sc.on && P.get('partySceneOff') !== true);
+  setFxOverride(use && sc.fx !== 'none' ? sc.fx : null);
+  setRoomSnow(use && sc.snow);
+}
+let sceneT = 0;
+const sceneSoon = () => { if (!party || party.role !== 'host') return; clearTimeout(sceneT); sceneT = setTimeout(() => party && toAll(sceneMsg()), 600); };
+bus.on('custom', sceneSoon); bus.on('perf', sceneSoon); bus.on('prefs', (k) => { if (k === 'fiestas') sceneSoon(); });
+
+// --- 8. quién la puso ---
+function hostNpText() {
+  const t = player.current(); if (!t) return 'lo que pongas lo escuchan todos';
+  const by = party.by.get(t.id);
+  return `♪ ${t.title} — ${t.artist || ''} · ${by && by !== party.name ? 'la pidió ' + by : 'la pusiste vos'}`;
+}
+
+// --- 6. karaoke juntos: la letra abierta y grande para todos ---
+function setKaraoke(on) {
+  if (party) party.karaoke = on;
+  document.body.classList.toggle('pkaraoke', on);
+  if (on) import('./side.js').then((m) => m.setSideTab('lyrics')).catch(() => {});
+}
+function toggleKaraoke() {
+  if (!party || party.role !== 'host') return;
+  const on = !party.karaoke;
+  setKaraoke(on); toAll({ t: 'karaoke', on });
+  sysMsg(on ? '🎤 karaoke: la letra se abrió para todos' : '🎤 karaoke apagado');
+  renderPanel();
+}
+
+// --- 9. adiviná la canción ---
+// el anfitrión es el que pone la música (la conoce): juegan los invitados. En cada canción el primero que escribe
+// el nombre en el chat suma un punto. Mientras no la adivinan, los invitados ven el título y la carátula borrosos.
+const core = (x) => norm(x).replace(/\(.*?\)|\[.*?\]|\s-\s.*$|\bfeat\.?.*$|\bft\.?.*$/g, ' ').replace(/[^a-z0-9ñ ]/g, ' ').replace(/\s+/g, ' ').trim();
+function guessOk(text, title) {
+  const t = core(title), g = ' ' + core(text) + ' ';
+  if (!t) return false;
+  if (g.includes(' ' + t + ' ')) return true;
+  const words = t.split(' ').filter((w) => w.length > 2);
+  return words.length >= 2 && words.every((w) => g.includes(' ' + w + ' '));
+}
+function setGuessMode(on) {
+  if (!party) { document.body.classList.remove('pguess'); return; }
+  party.game.on = on;
+  if (!on) setGuessHidden(false);
+}
+function setGuessHidden(h) {
+  if (party) party.guessHidden = h;
+  document.body.classList.toggle('pguess', !!h);
+  const box = $('#partyNp'); if (box && party && party.role === 'guest') box.textContent = h ? '🎮 ¿qué canción es? escribí el nombre en el chat' : party.npText || '';
+}
+const scoreLine = () => Object.entries((party && party.game.scores) || {}).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([n, p], i) => `${['🥇', '🥈', '🥉'][i] || '·'} ${n} ${p}`).join('  ');
+function toggleGuess() {
+  if (!party || party.role !== 'host') return;
+  if (party.game.on) return endGuess();
+  if (!party.peers.size) return sysMsg('para jugar hace falta al menos un invitado');
+  party.game = { on: true, scores: {}, cur: null, round: 0 };
+  toAll({ t: 'game', on: true, scores: {} });
+  sysMsg('🎮 empieza «adiviná la canción»: en cada canción, el primero que escribe el nombre en el chat suma un punto', true);
+  newRound();
+  renderPanel();
+}
+function newRound() {
+  const g = party.game, t = player.current();
+  if (!g.on || !t) return;
+  if (g.cur && !g.cur.solved) sysMsg(`nadie la adivinó: era «${g.cur.title}»${g.cur.artist ? ' — ' + g.cur.artist : ''}`, true);
+  g.round++;
+  g.cur = { id: t.id, title: t.title, artist: t.artist || '', solved: false };
+  toAll({ t: 'game', round: g.round, scores: g.scores });
+  sysMsg(`🎮 ronda ${g.round}: ¿qué canción es?`, true);
+}
+// un mensaje de un invitado: ¿adivinó? (el anfitrión no lo reenvía: diría la respuesta antes de anunciarla)
+function guessHit(pid, who, text) {
+  const g = party && party.game; if (!g || !g.on || !g.cur || g.cur.solved) return false;
+  if (!guessOk(text, g.cur.title)) return false;
+  g.cur.solved = true;
+  g.scores[who] = (g.scores[who] || 0) + 1;
+  sysMsg(`🎉 ${who} la adivinó: «${g.cur.title}»${g.cur.artist ? ' — ' + g.cur.artist : ''} (+1 · tiene ${g.scores[who]})`, true);
+  toAll({ t: 'game', reveal: true, scores: g.scores });
+  floatReact(who, 'fiesta'); toAll({ t: 'react', who, e: 'fiesta' });
+  renderPanel();
+  return true;
+}
+function endGuess(quiet) {
+  const g = party.game; if (!g.on) return;
+  if (g.cur && !g.cur.solved && !quiet) sysMsg(`era «${g.cur.title}»${g.cur.artist ? ' — ' + g.cur.artist : ''}`, true);
+  const rank = Object.entries(g.scores).sort((a, b) => b[1] - a[1]);
+  g.on = false; g.cur = null;
+  toAll({ t: 'game', on: false, reveal: true, scores: g.scores });
+  sysMsg(rank.length ? `🏆 terminó el juego · ganó ${rank[0][0]} con ${rank[0][1]} ${rank[0][1] === 1 ? 'punto' : 'puntos'}${rank.length > 1 ? ' · ' + scoreLine() : ''}` : '🎮 terminó el juego: nadie sumó puntos', true);
+  if (!quiet) renderPanel();
+}
+
+// --- 10. ronda de estrellas ---
+function toggleRating() {
+  if (!party || party.role !== 'host') return;
+  if (party.rate.on) return endRating();
+  party.rate = { on: true, cur: rateCur(), results: [], mine: 0 };
+  toAll({ t: 'rate', on: true, reset: true });
+  sysMsg('⭐ ronda de estrellas: califiquen de 1 a 5 cada canción; al final sale la mejor de la noche', true);
+  renderPanel();
+}
+const rateCur = () => { const t = player.current(); return t ? { id: t.id, title: t.title, artist: t.artist || '', votes: new Map() } : null; };
+function rateVote(pid, s) {
+  const r = party && party.rate; if (!r || !r.on || !r.cur || !(s >= 1 && s <= 5)) return;
+  r.cur.votes.set(pid, Math.round(s));
+}
+function myStars(n) {
+  if (!party || !party.rate.on) return;
+  party.rate.mine = n;
+  if (party.role === 'host') rateVote(party.me, n); else send(party.peers.get('host').ch, { t: 'rate', s: n });
+  renderPanel();
+}
+function rateClose() {
+  const r = party.rate, c = r.cur; if (!c || !c.votes.size) return;
+  const avg = [...c.votes.values()].reduce((a, b) => a + b, 0) / c.votes.size;
+  r.results.push({ title: c.title, artist: c.artist, avg, n: c.votes.size });
+  sysMsg(`⭐ «${c.title}»: ${avg.toFixed(1)} de 5 (${c.votes.size} ${c.votes.size === 1 ? 'voto' : 'votos'})`, true);
+}
+function rateNext() {
+  const r = party.rate; if (!r.on) return;
+  rateClose();
+  r.cur = rateCur(); r.mine = 0;
+  toAll({ t: 'rate', reset: true });
+  renderPanel();
+}
+function endRating(quiet) {
+  const r = party.rate; if (!r.on) return;
+  rateClose();
+  r.on = false;
+  const best = r.results.slice().sort((a, b) => b.avg - a.avg || b.n - a.n)[0];
+  toAll({ t: 'rate', on: false });
+  sysMsg(best ? `🏆 la mejor de la noche: «${best.title}»${best.artist ? ' — ' + best.artist : ''} con ⭐ ${best.avg.toFixed(1)}` : '⭐ terminó la ronda de estrellas sin votos', true);
+  if (!quiet) renderPanel();
+}
+
+// el anfitrión cambió de canción: ronda nueva del juego, cierre de estrellas, playlist y quién la puso
+let hostTrack = '';
+function onHostTrack() {
+  if (!party || party.role !== 'host') return;
+  const t = player.current(); if (!t || t.id === hostTrack) return;
+  hostTrack = t.id;
+  notePlayed(t.id);
+  if (party.game.on) newRound();
+  if (party.rate.on) rateNext();
+  const np = $('#partyNp'); if (np) np.textContent = hostNpText();
+}
+
+// --- 11. playlist de la juntada ---
+function notePlayed(id) { if (party && id && party.played[party.played.length - 1] !== id) { party.played.push(id); if (party.played.length > 300) party.played.shift(); } }
+async function savePlayed(k) {
+  const ids = [...new Set(k.played)].filter((id) => T(id));
+  if (ids.length < 3 || P.get('partySavePl') === false) return;
+  const d = new Date(), day = d.getDate() + ' ' + ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][d.getMonth()];
+  try {
+    const pl = await plOp({ create: { name: `Juntos · ${k.name || k.code} · ${day}`, tracks: ids } });
+    toast(`📼 guardé lo que sonó en la sala: «${pl.name}»`, { sub: ids.length + ' canciones · está en tu biblioteca', ms: 5000 });
+  } catch {}
+}
+
+// --- 12. salas guardadas con nombre (mismo código siempre) ---
+const myRooms = () => (Array.isArray(P.get('partyRooms')) ? P.get('partyRooms') : []).filter((r) => r && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(r.code || ''));
+function saveRoom(r) {
+  const list = myRooms().filter((x) => x.code !== r.code);
+  list.unshift({ code: r.code, name: String(r.name || '').slice(0, 30), mine: !!r.mine, at: Date.now() });
+  P.set('partyRooms', list.slice(0, 12));
+}
+function forgetRoom(code) { P.set('partyRooms', myRooms().filter((x) => x.code !== code)); }
+function roomsHtml() {
+  const list = myRooms();
+  if (!list.length) return '';
+  return `<div class="lbhd">📌 mis salas</div>` + list.map((r) => `<div class="lbrow"><b>${esc(r.name || 'sala')}</b><span class="m">${esc(r.code)}${r.mine ? ' · tuya' : ''}</span><button class="cb" data-room="${esc(r.code)}" data-mine="${r.mine ? 1 : ''}">${r.mine ? 'abrir de nuevo' : 'entrar'}</button><button class="ico" data-forget="${esc(r.code)}" title="sacar de la lista">✕</button></div>`).join('');
+}
+
+// --- 8. salas abiertas por género: siempre el mismo código; si no hay nadie, la abrís vos; si el anfitrión se va,
+// la sala sigue: le pasa el control a otro (y si se corta de golpe, el primero que vuelve la reabre) ---
+export const GENRES = [
+  { id: 'phonk', name: 'Phonk 24/7', q: 'phonk' },
+  { id: 'lofi', name: 'Lofi para estudiar', q: 'lofi hip hop study' },
+  { id: 'cachengue', name: 'Reggaetón y cachengue', q: 'reggaeton cachengue' },
+  { id: 'trap', name: 'Trap y RKT', q: 'trap rkt argentino' },
+  { id: 'rock', name: 'Rock', q: 'rock nacional' },
+  { id: 'electro', name: 'Electrónica', q: 'electronic house techno' },
+  { id: 'romantica', name: 'Romántica', q: 'canciones romanticas' },
+];
+async function genreCode(id) {
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('PETALWAVE-GENRE-V1:' + id)));
+  return [...h.slice(0, 8)].map((b) => ALPHA[b % ALPHA.length]).join('').replace(/^(.{4})/, '$1-');
+}
+export async function joinGenre(id, tries = 0) {
+  const g = GENRES.find((x) => x.id === id); if (!g) return;
+  if (party) { if (party.genre === id) return; leaveParty(true); }
+  const code = await genreCode(id);
+  await joinParty(code, { genre: g });
+  void tries;
+}
+// nadie respondió: la sala está vacía, la abrís vos (pública, con música del género si no estaba sonando nada)
+async function openGenre(g, code) {
+  await createParty(true, { code, name: g.name });
+  if (!party) return;
+  party.genre = g.id;
+  sysMsg(`abriste «${g.name}»: es una sala abierta. Si te vas, la sala sigue con otro anfitrión`, true);
+  if (!player.current() || engine.paused) {
+    try {
+      const j = await api.get('/api/ytm/search?filter=songs&q=' + encodeURIComponent(g.q));
+      const ids = (j.items || []).filter((it) => it.videoId).slice(0, 25).map((it) => (T('yt_' + it.videoId) || remoteTrack(it)).id);
+      if (ids.length) player.playList(ids, 0, { shuffle: true });
+    } catch {}
+  }
+}
+// el anfitrión de una sala abierta se va: le avisa a quién le toca seguir (el primero que entró)
+function handoff() {
+  if (!party || party.role !== 'host' || !party.genre) return;
+  const next = [...party.members.entries()].find(([pid]) => pid !== party.me);
+  if (!next) return;
+  toAll({ t: 'handoff', to: next[1], genre: party.genre });
+}
+// al invitado se le cierra la sala abierta: si le toca, la reabre como anfitrión; si no, vuelve a entrar
+function genreClosed() {
+  const g = GENRES.find((x) => x.id === party.genre), mine = party.handoff && party.handoff.to === party.name;
+  leaveParty(true);
+  if (!g) return;
+  if (mine) { toast(`👑 ahora sos el anfitrión de «${g.name}»`, { sub: 'la música sigue: lo que pongas lo escuchan todos', ms: 5000 }); genreCode(g.id).then((code) => openGenre(g, code)); }
+  else { toast(`«${g.name}» cambia de anfitrión…`, { ms: 2500 }); setTimeout(() => joinGenre(g.id), 3500 + Math.random() * 2500); }
+}
+function genresHtml() {
+  const live = new Map(lobbyList().named.filter((x) => x.room).map((x) => [x.room.code, x.room.n]));
+  return `<div class="lbhd">🌐 salas abiertas · entrás y escuchás con quien esté</div><div class="genres">${GENRES.map((g) => `<button type="button" class="cb" data-genre="${g.id}" data-gcode="">${esc(g.name)}<span class="m" data-gn="${g.id}"></span></button>`).join('')}</div>`
+    + (live.size ? '' : '');
+}
+async function paintGenreCounts(box) {
+  const live = new Map(lobbyList().named.filter((x) => x.room).map((x) => [x.room.code, x.room.n]));
+  for (const g of GENRES) { const n = live.get(await genreCode(g.id)); const el = box.querySelector(`[data-gn="${g.id}"]`); if (el) el.textContent = n ? ` · ${n} ${n === 1 ? 'persona' : 'personas'}` : ''; }
+}
+
+// --- 9. batalla de canciones: cada uno manda una (hasta 8), se enfrentan de a dos: suenan 25 s cada una, la sala
+// vota y la ganadora pasa. La final suena entera ---
+const BATTLE_PLAY = 25e3, BATTLE_VOTE = 12e3;
+function battleStart() {
+  if (!party || party.role !== 'host') return;
+  if (party.battle && party.battle.phase !== 'done') return battleStop();
+  party.battle = { phase: 'collect', entries: [], votes: new Map(), tok: 0 };
+  sysMsg('⚔ batalla de canciones: cada uno manda la suya con /b nombre o link (hasta 8). Cuando estén, el anfitrión toca «empezar»', true);
+  toAll({ t: 'battle', phase: 'collect' });
+  renderPanel();
+}
+function battleStop() {
+  const b = party.battle; if (!b) return;
+  b.tok++; b.phase = 'done';
+  toAll({ t: 'battle', phase: 'done' });
+  sysMsg('⚔ terminó la batalla', true); renderPanel();
+}
+async function battleEntry(pid, who, q) {
+  const b = party && party.battle; if (!b || b.phase !== 'collect') return tell(pid, 'no hay ninguna batalla juntando canciones');
+  if (b.entries.length >= 8 && !b.entries.some((e) => e.who === who)) return tell(pid, 'ya hay 8 canciones en la batalla');
+  try {
+    const id = ytLink(q); let it = null;
+    if (id) { const j = await api.get('/api/ytm/songs?ids=' + id); it = (j.tracks || j.items || []).find((x) => x.videoId === id && x.title) || null; }
+    else { const j = await api.get('/api/ytm/search?filter=songs&q=' + encodeURIComponent(q)); it = (j.items || []).find((x) => x.videoId); }
+    if (!it) return tell(pid, `no encontré «${q}»`);
+    const t = T('yt_' + it.videoId) || remoteTrack(it);
+    b.entries = b.entries.filter((e) => e.who !== who);
+    b.entries.push({ who, id: t.id, title: t.title, artist: t.artist || '' });
+    sysMsg(`⚔ ${who} entra con «${t.title}» (${b.entries.length}/8)`, true); renderPanel();
+  } catch { tell(pid, `no pude buscar «${q}»`); }
+}
+const wait = (ms, tok) => new Promise((ok) => setTimeout(() => ok(party && party.battle && party.battle.tok === tok), ms));
+async function battleRun() {
+  const b = party && party.battle; if (!b || b.phase !== 'collect') return;
+  if (b.entries.length < 2) return sysMsg('⚔ hacen falta al menos 2 canciones');
+  const tok = ++b.tok;
+  let round = b.entries.slice().sort(() => Math.random() - 0.5);
+  while (round.length > 1) {
+    const next = [];
+    for (let i = 0; i < round.length; i += 2) {
+      const A = round[i], B = round[i + 1];
+      if (!B) { next.push(A); continue; }
+      b.phase = 'vote'; b.match = { a: A, b: B }; b.votes = new Map();
+      const pub = { t: 'battle', phase: 'vote', a: { ti: A.title, ar: A.artist, w: A.who }, b: { ti: B.title, ar: B.artist, w: B.who }, final: round.length === 2 };
+      toAll(pub); party.battleView = pub; sysMsg(`⚔ ${round.length === 2 ? 'FINAL' : 'ronda'}: «${A.title}» vs «${B.title}» · voten A o B`, true); renderPanel();
+      for (const [x, label] of [[A, 'A'], [B, 'B']]) {
+        player.playList([x.id], 0); b.playing = label; toAll({ t: 'battle', playing: label }); renderPanel();
+        if (!(await wait(3000, tok))) return;
+        try { if (engine.duration > 60) engine.seek(engine.duration * 0.33); } catch {}
+        if (!(await wait(BATTLE_PLAY, tok))) return;
+      }
+      b.playing = ''; toAll({ t: 'battle', playing: '' }); renderPanel();
+      if (!(await wait(BATTLE_VOTE, tok))) return;
+      let va = 0, vb = 0; for (const v of b.votes.values()) v === 'a' ? va++ : vb++;
+      const win = va > vb ? A : vb > va ? B : Math.random() < 0.5 ? A : B;
+      sysMsg(`⚔ ${va} a ${vb}: pasa «${win.title}» (de ${win.who})`, true);
+      next.push(win);
+    }
+    round = next;
+  }
+  const champ = round[0];
+  b.phase = 'done'; party.battleView = null;
+  toAll({ t: 'battle', phase: 'done', champ: { ti: champ.title, w: champ.who } });
+  sysMsg(`🏆 ganó la batalla «${champ.title}» de ${champ.who}`, true);
+  onFx({ k: 'fw', who: '' }); toAll({ t: 'fx', k: 'fw', who: '' });
+  player.playList([champ.id], 0);
+  renderPanel();
+}
+function battleVote(pid, pick) {
+  const b = party && party.battle; if (!b || b.phase !== 'vote' || !['a', 'b'].includes(pick)) return;
+  b.votes.set(pid, pick);
+}
+function myBattleVote(pick) {
+  if (!party) return;
+  party.myVote = pick;
+  if (party.role === 'host') battleVote(party.me, pick); else send(party.peers.get('host').ch, { t: 'bvote', pick });
+  renderPanel();
+}
+function battleHtml(host) {
+  const v = party.battleView, b = party.battle;
+  if (host && b && b.phase === 'collect') return `<div class="pbattle"><b>⚔ batalla: ${b.entries.length}/8 canciones</b><span class="m">${b.entries.map((e) => esc(e.who + ': ' + e.title)).join(' · ') || 'manden la suya con /b canción'}</span><button type="button" class="go" data-pt="brun"${b.entries.length < 2 ? ' disabled' : ''}>empezar</button></div>`;
+  if (!host && party.battleCollect) return '<div class="pbattle"><b>⚔ batalla de canciones</b><span class="m">mandá la tuya con /b nombre o link</span></div>';
+  if (!v) return '';
+  const pl = party.battlePlaying || (b && b.playing) || '';
+  return `<div class="pbattle"><b>⚔ ${v.final ? 'final' : 'batalla'}: votá</b><div class="pbvs">${['a', 'b'].map((k) => `<button type="button" class="cb${party.myVote === k ? ' on' : ''}" data-bv="${k}"><b>${k.toUpperCase()}${pl === k.toUpperCase() ? ' ♪' : ''}</b> ${esc(v[k].ti)}<span class="m">${esc(v[k].ar)} · de ${esc(v[k].w)}</span></button>`).join('')}</div></div>`;
+}
+
+// --- 10. comentarios en el segundo exacto: lo que comentás en la sala lo ven todos en ese momento ---
+export function shareComment(c) {
+  if (!party) return;
+  const m = { t: 'tc', who: party.name, v: c.v, s: c.s, text: c.text };
+  if (party.role === 'host') toAll(m); else send(party.peers.get('host').ch, m);
 }
 
 export function initParty() {
@@ -918,6 +1465,7 @@ export function initParty() {
   let npT = 0;
   const push = () => { if (!party || party.role !== 'host') return; clearTimeout(npT); npT = setTimeout(() => toAll(npMsg()), 300); };
   for (const ev of ['np', 'eng:state', 'eng:seek']) bus.on(ev, push);
+  bus.on('np', () => setTimeout(onHostTrack, 50));
   setInterval(() => { if (party && party.role === 'host' && !engine.paused) toAll(npMsg()); }, 5000);
   addEventListener('beforeunload', () => { leaveParty(true); if (lobby.sentId) lobbyPost({ t: 'bye', uid: lobby.sentId }); });
   // desde que abrís Petalwave contás como conectado (sin nombre, salvo que hayas elegido mostrarlo) y la barra de
@@ -931,6 +1479,17 @@ export function initParty() {
     deps.after(b);
   }
   lobby.views.add(renderOnline);
+  // tarjeta de Inicio: qué escuchan tus amigos ahora (los que aparecen con su nombre y lo comparten)
+  addCard('friends', () => {
+    const f = friendsNow(); if (!f.length) return null;
+    const el = document.createElement('div');
+    el.className = 'xcard friends';
+    el.innerHTML = `<div class="hc-txt"><svg class="i hc-i"><use href="#i-headset"/></svg><div><b class="hc-t">tus amigos escuchan ahora</b></div></div><div class="hfr">${f.slice(0, 4).map((x, i) => `<button type="button" class="hfrow" data-fr="${i}" title="escuchar lo mismo"><b style="color:${colorOf(x.name)}">${esc(x.name)}</b><span class="m">${esc(x.np.ti)} — ${esc(x.np.a)}</span><em>${x.room ? 'unirme' : '▶'}</em></button>`).join('')}</div>`;
+    el.onclick = (e) => { const b = e.target.closest('[data-fr]'); if (b) listenWith(f[+b.dataset.fr]); };
+    return el;
+  });
+  let frT = 0;
+  lobby.views.add(() => { clearTimeout(frT); frT = setTimeout(paintCards, 1500); });
   setInterval(renderOnline, 30000);
   setTimeout(() => startLobby(), 4000);
 }

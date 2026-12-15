@@ -16,6 +16,8 @@ import { bindCfgSort, resetCfgOrder } from './cfgsort.js';
 import { loadStatus, login, logout } from './ytmui.js';
 import { MODES, setMode } from './viz.js';
 import { D } from './data.js';
+import { MONTHS } from './cumple.js';
+import { galleryHtml } from './themecode.js';
 import { setDest } from './downloads.js';
 
 let server = null;
@@ -37,6 +39,15 @@ export async function renderSettings() {
   const tip = (txt) => `<i class="tipi" title="${esc(txt)}">i</i>`;
   const chk = (k, label, sub, more) => `<label class="cfrow"><span>${label}${more ? tip(more) : ''}${sub ? `<span class="m">${sub}</span>` : ''}</span><input type="checkbox" data-p="${k}" ${p[k] ? 'checked' : ''}></label>`;
   box.innerHTML = `<div class="cfg">
+    <div class="cfgsec"><h3>🪄 interfaz ${tip('La interfaz cómoda esconde lo técnico (uso de CPU y memoria, visualizador, atajos con números, datos del archivo), agranda los botones y usa una letra más fácil de leer. Apagala para volver a la interfaz clásica, con todo a la vista. No se borra nada.')}</h3>
+      <label class="cfrow"><span>interfaz cómoda<span class="m">más simple y con letras más grandes · apagala para volver a la clásica</span></span><input type="checkbox" data-p="easyUi" ${p.easyUi !== false ? 'checked' : ''}></label>
+    </div>
+    <div class="cfgsec" id="cfg-bday"><h3>🎂 tu cumpleaños ${tip('Poné tu fecha y el día de tu cumple Petalwave te saluda con fuegos artificiales y te deja un regalo: un tema exclusivo y un mix con tus canciones del año. La semana anterior te avisa cuántos días faltan. Queda guardado solo en tus ajustes.')}</h3>
+      <div class="cfrow"><span>día y mes<span class="m">${(() => { const b = p.bday; return b && b.d && b.m ? 'tu cumple: ' + b.d + ' de ' + MONTHS[b.m - 1] : 'para que Petalwave te salude ese día'; })()}</span></span><span><select id="cBdD"><option value="">día</option>${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${p.bday && p.bday.d === i + 1 ? 'selected' : ''}>${i + 1}</option>`).join('')}</select> <select id="cBdM"><option value="">mes</option>${MONTHS.map((m, i) => `<option value="${i + 1}" ${p.bday && p.bday.m === i + 1 ? 'selected' : ''}>${m}</option>`).join('')}</select></span></div>
+      <div class="cfrow"><span>cómo te llamo<span class="m">opcional · para el saludo</span></span><input id="cBdName" class="inp" style="width:170px" maxlength="24" placeholder="tu nombre o apodo" value="${esc((p.bday && p.bday.name) || '')}"></div>
+      <label class="cfrow"><span>saludo y regalo de cumple<span class="m">apagalo si no querés festejos</span></span><input type="checkbox" id="cBdOn" ${p.bdayOn !== false ? 'checked' : ''}></label>
+      ${p.bday && p.bday.d ? '<div class="cfrow"><span>¿ya es tu cumple?<span class="m">el regalo se abre desde Inicio ese día</span></span><button class="cb sm" id="cBdDel">borrar la fecha</button></div>' : ''}
+    </div>
     <div class="cfgsec"><h3>🌐 idioma · language</h3>
       <div class="cfrow"><span>idioma de la interfaz<span class="m" data-raw>Español · English · Português</span></span><select id="cLang" data-raw>${LANGS.map(([v, l]) => `<option value="${v}" ${getLang() === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     </div>
@@ -56,6 +67,10 @@ export async function renderSettings() {
       <div class="cfrow"><span>wallpaper<span class="m">o arrastrá una imagen a la ventana</span></span><span><button class="cb" id="cWp">elegir</button> <button class="cb" id="cWpDel">quitar</button></span></div>
     </div>
     ${customizerHtml()}
+    ${galleryHtml(tip)}
+    <div class="cfgsec" id="cfg-fiestas"><h3>🎄 fiestas ${tip('Del 8 de diciembre al 6 de enero: un cartel en Inicio con la cuenta regresiva y música para la ocasión, y fuegos artificiales a las 00:00 de Navidad y de Año Nuevo (si Petalwave está abierto). La nieve cae solo el 24 y 25 de diciembre y el 31 y 1 de enero; no aparece en máximo rendimiento ni sin animaciones.')}</h3>
+      <label class="cfrow"><span>decoración de fiestas<span class="m">cuenta regresiva y fuegos del 8/12 al 6/1 · nieve el 24-25 y el 31-1 · corazones el 14 de febrero</span></span><input type="checkbox" data-p="fiestas" ${p.fiestas !== false ? 'checked' : ''}></label>
+    </div>
     <div class="cfgsec"><h3>👤 cuentas ${tip('Una sola sesión de Google sirve para YouTube y YouTube Music. La contraseña la escribís en la página de Google; petalwave no la ve ni la guarda.')}</h3>
       <div class="acc-card" id="cAcc"><span class="m">consultando la sesión…</span></div>
       <div id="cAudd"></div>
@@ -242,6 +257,19 @@ export async function renderSettings() {
     if (off) off.onclick = () => { I.lastfmDisconnect(); toast('Last.fm desconectado'); renderSettings(); };
     if (info && I.pendingScrobbles() && I.lastfmUser()) info.textContent += ` · ${I.pendingScrobbles()} para mandar cuando haya internet`;
   });
+  // cumpleaños
+  const bdSave = () => {
+    const d = +$('#cBdD').value, m = +$('#cBdM').value, name = $('#cBdName').value.trim().slice(0, 24);
+    if (!d || !m) { if (!d && !m) { P.set('bday', null); bus.emit('prefs', 'bday'); } return; }
+    const last = new Date(2024, m, 0).getDate();
+    if (d > last) return toast(MONTHS[m - 1] + ' tiene ' + last + ' días', { kind: 'warn' });
+    const had = P.get('bday');
+    P.set('bday', { d, m, name }); bus.emit('prefs', 'bday');
+    if (!had || had.d !== d || had.m !== m) toast('🎂 listo: tu cumple es el ' + d + ' de ' + MONTHS[m - 1], { sub: 'ese día Petalwave te deja un regalo', ms: 3000 });
+  };
+  $('#cBdD').onchange = bdSave; $('#cBdM').onchange = bdSave; $('#cBdName').onchange = bdSave;
+  $('#cBdOn').onchange = (e) => { P.set('bdayOn', e.target.checked); bus.emit('prefs', 'bdayOn'); };
+  const bdDel = $('#cBdDel'); if (bdDel) bdDel.onclick = () => { P.set('bday', null); bus.emit('prefs', 'bday'); const y = $('#cfgBody').scrollTop; renderSettings().then(() => ($('#cfgBody').scrollTop = y)); toast('fecha de cumpleaños borrada', { ms: 1600 }); };
   const lg = $('#cLang'); if (lg) lg.onchange = () => setLang(lg.value);
   const dp = $('#cDlPick'); if (dp) { dp.value = P.get('dlPick') === 'mp4' ? 'mp4' : 'mp3'; dp.onchange = () => P.set('dlPick', dp.value); }
   import('./recognize.js').then((m) => m.auddSettings($('#cAudd')));

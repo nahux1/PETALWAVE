@@ -1,7 +1,17 @@
 // idioma de la interfaz: español (como está escrito el código), inglés o portugués.
 // Los textos se traducen al mostrarse (mismo recorrido que la mayúscula inicial, ver caps.js), así que nunca se tocan
 // tus canciones, artistas, playlists, letras ni lo que escribís. Si un texto no está en el diccionario, queda en español.
-import DATA from './i18n-data.js';
+// el diccionario pesa 164 KB: se carga solo si la interfaz no está en español (casi todos la usan en español)
+// (sin "await" de primer nivel: los WebView viejos de Android no lo entienden y la app quedaba en blanco)
+let DATA = [];
+export async function loadLang() {
+  let v = null;
+  try { v = JSON.parse(localStorage.getItem('pw-lang') || 'null'); } catch {}
+  if (!v) { const n = String(navigator.language || 'es').slice(0, 2).toLowerCase(); v = n === 'en' || n === 'pt' ? n : 'es'; }
+  if (v !== 'en' && v !== 'pt') return;
+  try { DATA = (await import('./i18n-data.js')).default; } catch { DATA = []; }
+  lang = null; map.clear(); prefixes = null;   // que se arme de nuevo con el diccionario
+}
 
 export const LANGS = [['es', 'Español'], ['en', 'English'], ['pt', 'Português']];
 let lang = null, col = 0;
