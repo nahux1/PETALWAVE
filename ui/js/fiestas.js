@@ -173,6 +173,7 @@ function tick() {
   if (enabled() && now.getMonth() === 0 && now.getDate() === 1 && now.getHours() === 0 && now.getMinutes() < 10 && P.get('fiestasNy') !== y) {
     P.set('fiestasNy', y);
     fireworks(15000);
+    bus.emit('fiestas:ny', y);   // la sala de Juntos los comparte
     toast(`🎆 ¡feliz ${y}!`, { sub: 'gracias por escuchar con Petalwave', ms: 9000 });
     sysNote(`🎆 ¡feliz ${y}!`, 'gracias por escuchar con Petalwave');
   }

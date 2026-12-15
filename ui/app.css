@@ -1482,3 +1482,28 @@ body.easy .tab{padding:8px 12px 10px}
 .bd-gift{display:flex;flex-direction:column;gap:10px}
 .bd-it{display:flex;flex-direction:column;gap:3px;padding:12px 14px;border:1px solid var(--bd);border-radius:var(--r);background:color-mix(in srgb,var(--ac) 8%,transparent)}
 .bd-it b{font-size:14px}
+
+/* ---------- Juntos: reacciones, juegos, estrellas y karaoke ---------- */
+.preacts{display:flex;justify-content:space-between;gap:2px;padding:4px 0 2px;border-top:1px solid var(--bd)}
+.preacts button{font-size:18px;padding:2px 4px;border-radius:8px;transition:transform .12s}
+.preacts button:hover{transform:scale(1.25)}
+.preacts button:active{transform:scale(.9)}
+#party .ptools{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0}
+#party .ptools .cb{border-radius:999px;font-size:12px}
+#party .ptools .cb.on{background:var(--ac);border-color:var(--ac);color:var(--ink)}
+#party .pgame,#party .pfz{font-size:12px;padding:5px 8px;border-radius:8px;background:color-mix(in srgb,var(--ac) 14%,transparent)}
+#party .pfz{background:color-mix(in srgb,#ffd166 18%,transparent);font-variant-numeric:tabular-nums}
+#party .pstars{display:flex;align-items:center;gap:2px}
+#party .pstars button{font-size:20px;color:var(--dim2);padding:0 2px;line-height:1}
+#party .pstars button.on{color:#ffd166}
+#party .pstars .m{margin-left:6px;font-size:11.5px}
+.preact{position:fixed;bottom:90px;z-index:93;pointer-events:none;display:flex;flex-direction:column;align-items:center;animation:preactUp 3s ease-out forwards}
+.preact span{font-size:34px;filter:drop-shadow(0 4px 10px #0007)}
+.preact small{font-size:11px;font-weight:700;text-shadow:0 1px 4px #000}
+@keyframes preactUp{0%{transform:translate(0,0) scale(.6);opacity:0}12%{opacity:1;transform:translate(0,-30px) scale(1.1)}100%{transform:translate(var(--sway,0),-60vh) scale(1);opacity:0}}
+body.noanim .preact{animation:preactFade 2.4s forwards}
+@keyframes preactFade{0%,80%{opacity:1}100%{opacity:0}}
+/* adiviná la canción: el invitado no ve título, artista ni carátula hasta que alguien la adivina */
+body.pguess [data-np="title"],body.pguess [data-np="artist"],body.pguess [data-np="album"],body.pguess [data-np="coverimg"],body.pguess #sbLyrics,body.pguess #sbQueue,body.pguess .np-mini{filter:blur(9px) saturate(.4);user-select:none;pointer-events:none}
+/* karaoke juntos: la letra grande */
+body.pkaraoke #sbLyrics{font-size:1.35em;line-height:1.6}
