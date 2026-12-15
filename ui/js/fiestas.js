@@ -1,6 +1,6 @@
 // fiestas: Navidad (del 8 al 25 de diciembre) y Año Nuevo (del 26 de diciembre al 6 de enero).
-// · nieve suave que cae sobre la app (no se puede tocar, no tapa nada; se apaga con "máximo rendimiento",
-//   sin animaciones o si el sistema pide menos movimiento)
+// · nieve suave que cae sobre la app, solo el 24-25 y el 31-1 (no se puede tocar, no tapa nada; se apaga con
+//   "máximo rendimiento", sin animaciones o si el sistema pide menos movimiento)
 // · un cartel en Inicio con la cuenta regresiva, música para la ocasión y "tu año en Petalwave"
 // · el 31 a la noche, cuenta regresiva en segundos; a las 00:00 fuegos artificiales y "¡feliz año!"
 // Se apaga en Ajustes → Apariencia → "decoración de fiestas".
@@ -14,6 +14,16 @@ export function season(d = new Date()) {
   return null;
 }
 const enabled = () => P.get('fiestas') !== false;
+// la nieve, solo en los dos días especiales: Navidad (24 y 25) y Año Nuevo (31 y 1). El resto de la temporada, solo el cartel
+export function specialDay(d = new Date()) {
+  const m = d.getMonth(), day = d.getDate();
+  if (m === 11 && (day === 24 || day === 25)) return 'xmas';
+  if ((m === 11 && day === 31) || (m === 0 && day === 1)) return 'ny';
+  return null;
+}
+// la sala de Juntos puede pedir nieve (fondo sincronizado del anfitrión en un día especial)
+let roomSnow = false;
+export function setRoomSnow(on) { roomSnow = !!on; apply(); }
 const calm = () => document.body.classList.contains('noanim') || document.body.classList.contains('perf-max') || matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---------- nieve ----------
@@ -162,7 +172,7 @@ function apply() {
   const s = enabled() ? season() : null;
   document.body.classList.toggle('fiestas', !!s);
   document.body.dataset.fiestas = s || '';
-  if (s) startSnow(); else stopSnow();
+  if ((s && specialDay()) || (roomSnow && specialDay())) startSnow(); else stopSnow();
   paintBanner();
 }
 function tick() {
@@ -200,6 +210,6 @@ export function initFiestas() {
   const s = season(), key = s && s + new Date().getFullYear() + (s === 'ny' && new Date().getMonth() === 0 ? '-' : '');
   if (s && enabled() && P.get('fiestasHi') !== key) setTimeout(() => {
     P.set('fiestasHi', key);
-    toast(s === 'xmas' ? '🎄 Petalwave se vistió de fiesta' : '🥂 Petalwave te desea un feliz año nuevo', { sub: 'nieve, cuenta regresiva y música para la ocasión · se apaga en ajustes → apariencia', ms: 7000 });
+    toast(s === 'xmas' ? '🎄 Petalwave se vistió de fiesta' : '🥂 Petalwave te desea un feliz año nuevo', { sub: 'cuenta regresiva, música para la ocasión y nieve el 24-25 y el 31-1 · se apaga en ajustes → apariencia', ms: 7000 });
   }, 4000);
 }

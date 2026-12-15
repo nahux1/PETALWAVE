@@ -254,7 +254,12 @@ function later(ms) {
 }
 function stopLoop() { clearTimeout(tmo); tmo = 0; if (raf > 0) cancelAnimationFrame(raf); raf = 0; }
 // el efecto que va: el elegido en "fondo animado" o, si no hay, el del fondo incluido animado (no en máximo rendimiento)
+// fondo sincronizado de Juntos: el efecto del anfitrión (sin tocar tus ajustes; null = el tuyo)
+let fxOverride = null;
+export function setFxOverride(id) { const v = id && FX.some((f) => f.id === id) ? id : null; if (v === fxOverride) return; fxOverride = v; startFx(); }
+export const currentFx = () => mode;
 function effectiveFx(c) {
+  if (fxOverride && perf() !== 'maximo') return fxOverride;
   if (c.bgFx && c.bgFx !== 'none' && FX.some((f) => f.id === c.bgFx)) return c.bgFx;
   const b = activeBuiltin(!!wpInfo.has);
   return b && b.fx && perf() !== 'maximo' ? b.fx : 'none';
