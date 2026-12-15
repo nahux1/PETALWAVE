@@ -4,7 +4,7 @@
 // · un cartel en Inicio con la cuenta regresiva, música para la ocasión y "tu año en Petalwave"
 // · el 31 a la noche, cuenta regresiva en segundos; a las 00:00 fuegos artificiales y "¡feliz año!"
 // Se apaga en Ajustes → Apariencia → "decoración de fiestas".
-import { $, P, bus, toast } from './core.js';
+import { $, P, bus, toast, host } from './core.js';
 
 const DAY = 86400000;
 export function season(d = new Date()) {
@@ -17,22 +17,30 @@ const enabled = () => P.get('fiestas') !== false;
 const calm = () => document.body.classList.contains('noanim') || document.body.classList.contains('perf-max') || matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---------- nieve ----------
+// Pensada para celulares Android y PCs con Windows modestas: pocos copos en el celular, nitidez limitada
+// (en pantallas 3x dibujaba 9 veces más píxeles sin que se note), 30 cuadros por segundo en Android
+// y nada de trabajo con la app en segundo plano.
+const isAndroid = !!window.PetalwaveNative;
+const dprCap = () => Math.min(devicePixelRatio || 1, isAndroid ? 1.25 : 1.5);
 let snow = null;
 function startSnow() {
   if (snow || calm()) return;
   const cv = document.createElement('canvas');
   cv.id = 'fxSnow'; cv.setAttribute('aria-hidden', 'true');
   document.body.appendChild(cv);
-  const ctx = cv.getContext('2d');
-  const many = document.body.classList.contains('perf-eq') ? 35 : 70;
-  let W = 0, H = 0, flakes = [], raf = 0, last = 0;
-  const size = () => { const r = devicePixelRatio || 1; W = innerWidth; H = innerHeight; cv.width = W * r; cv.height = H * r; ctx.setTransform(r, 0, 0, r, 0, 0); };
+  const ctx = cv.getContext('2d', { alpha: true, desynchronized: true });
+  const lite = isAndroid || document.body.classList.contains('perf-eq');
+  const many = Math.round((lite ? 34 : 70) * Math.min(1, (innerWidth * innerHeight) / (1280 * 720) + 0.35));
+  const minGap = isAndroid ? 1000 / 30 - 2 : 0;
+  let W = 0, H = 0, flakes = [], raf = 0, last = 0, drawn = 0;
+  const size = () => { const r = dprCap(); W = innerWidth; H = innerHeight; cv.width = Math.round(W * r); cv.height = Math.round(H * r); ctx.setTransform(r, 0, 0, r, 0, 0); };
   const flake = (top) => ({ x: Math.random() * W, y: top ? -10 : Math.random() * H, r: 1 + Math.random() * 2.4, v: 18 + Math.random() * 34, w: Math.random() * Math.PI * 2, o: 0.35 + Math.random() * 0.5 });
   size(); flakes = Array.from({ length: many }, () => flake(false));
   const tick = (t) => {
     raf = requestAnimationFrame(tick);
+    if (t - drawn < minGap) return;
+    drawn = t;
     const dt = Math.min(0.05, (t - (last || t)) / 1000); last = t;
-    if (document.hidden) return;
     ctx.clearRect(0, 0, W, H);
     ctx.fillStyle = '#fff';
     for (const f of flakes) {
@@ -41,26 +49,40 @@ function startSnow() {
       ctx.globalAlpha = f.o; ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill();
     }
   };
-  raf = requestAnimationFrame(tick);
+  // en segundo plano (minimizado, bandeja, otra app en el celular) no se dibuja nada
+  const vis = () => { cancelAnimationFrame(raf); last = 0; if (!document.hidden) raf = requestAnimationFrame(tick); };
+  vis();
   addEventListener('resize', size);
-  snow = { stop: () => { cancelAnimationFrame(raf); removeEventListener('resize', size); cv.remove(); snow = null; } };
+  document.addEventListener('visibilitychange', vis);
+  snow = { stop: () => { cancelAnimationFrame(raf); removeEventListener('resize', size); document.removeEventListener('visibilitychange', vis); cv.remove(); snow = null; } };
 }
 const stopSnow = () => snow && snow.stop();
+
+// saludo también como notificación de Windows si Petalwave está minimizado o en la bandeja
+export function sysNote(title, body) {
+  if (host.native && (document.hidden || !document.hasFocus())) host.send('notify:' + title + '\n' + (body || ''));
+}
 
 // ---------- fuegos artificiales ----------
 export function fireworks(ms = 12000) {
   if (calm()) return;
+  // con la app minimizada no se verían: esperar a que vuelva (hasta 15 minutos)
+  if (document.hidden) {
+    const t0 = Date.now(), back = () => { if (document.hidden) return; document.removeEventListener('visibilitychange', back); if (Date.now() - t0 < 900000) fireworks(ms); };
+    document.addEventListener('visibilitychange', back);
+    return;
+  }
   const cv = document.createElement('canvas');
   cv.id = 'fxFire'; cv.setAttribute('aria-hidden', 'true');
   document.body.appendChild(cv);
-  const ctx = cv.getContext('2d'), r = devicePixelRatio || 1;
-  const W = innerWidth, H = innerHeight; cv.width = W * r; cv.height = H * r; ctx.setTransform(r, 0, 0, r, 0, 0);
+  const ctx = cv.getContext('2d'), r = dprCap();
+  const W = innerWidth, H = innerHeight; cv.width = Math.round(W * r); cv.height = Math.round(H * r); ctx.setTransform(r, 0, 0, r, 0, 0);
   const css = getComputedStyle(document.body);
   const cols = ['--ac', '--ac2', '--sec', '--warn'].map((k) => css.getPropertyValue(k).trim()).filter(Boolean).concat(['#ffd166', '#ffffff', '#ff5d8f']);
   const parts = [], end = performance.now() + ms;
   let next = 0, last = 0;
   const burst = () => {
-    const x = W * (0.15 + Math.random() * 0.7), y = H * (0.12 + Math.random() * 0.4), c = cols[(Math.random() * cols.length) | 0], n = 60 + ((Math.random() * 40) | 0);
+    const x = W * (0.15 + Math.random() * 0.7), y = H * (0.12 + Math.random() * 0.4), c = cols[(Math.random() * cols.length) | 0], n = (isAndroid ? 40 : 60) + ((Math.random() * (isAndroid ? 20 : 40)) | 0);
     for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2, s = 90 + Math.random() * 170; parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 1, c }); }
   };
   const tick = (t) => {
@@ -152,12 +174,14 @@ function tick() {
     P.set('fiestasNy', y);
     fireworks(15000);
     toast(`🎆 ¡feliz ${y}!`, { sub: 'gracias por escuchar con Petalwave', ms: 9000 });
+    sysNote(`🎆 ¡feliz ${y}!`, 'gracias por escuchar con Petalwave');
   }
   // a las 00:00 del 25 de diciembre: fuegos (en Argentina la Navidad se recibe a medianoche)
   if (enabled() && now.getMonth() === 11 && now.getDate() === 25 && now.getHours() === 0 && now.getMinutes() < 10 && P.get('fiestasXmas') !== y) {
     P.set('fiestasXmas', y);
     fireworks(12000);
     toast('🎄 ¡feliz Navidad!', { sub: 'que la pases lindo', ms: 9000 });
+    sysNote('🎄 ¡feliz Navidad!', 'que la pases lindo');
   }
   // la última hora de la cuenta regresiva se mueve de a un segundo; el resto, de a uno por minuto
   const left = new Date(y + 1, 0, 1) - now;

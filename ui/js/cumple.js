@@ -6,7 +6,7 @@
 // No sale de tu equipo: la fecha se guarda en tus preferencias, como el resto de los ajustes.
 import { $, P, bus, toast, modal, esc, api } from './core.js';
 import { D, T } from './data.js';
-import { fireworks } from './fiestas.js';
+import { fireworks, sysNote } from './fiestas.js';
 
 export const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const DAY = 86400000;
@@ -96,6 +96,7 @@ function celebrate() {
   setTimeout(() => {
     fireworks(10000);
     toast(`🎂 ¡feliz cumple${b.name ? ', ' + b.name : ''}!`, { sub: 'Petalwave te dejó un regalo en Inicio 🎁', ms: 9000 });
+    sysNote(`🎂 ¡feliz cumple${b.name ? ', ' + b.name : ''}!`, 'Petalwave te dejó un regalo 🎁');
   }, 3000);
 }
 
