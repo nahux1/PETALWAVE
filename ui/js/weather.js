@@ -20,7 +20,9 @@ function sky(code) {
 }
 // el clima propone y la hora termina de decidir
 export function pick(w, now = new Date()) {
-  const s = sky(w.code), h = now.getHours(), night = !w.day || h >= 22 || h < 6;
+  // la hora en la ciudad: la que dio open-meteo, más lo que pasó desde entonces
+  const h = w.hour != null ? (w.hour + Math.floor((now - (w.at || now)) / 36e5)) % 24 : now.getHours();
+  const s = sky(w.code), night = !w.day || h >= 22 || h < 6;
   let mood = s.mood, why;
   if (night) { mood = 'relajarte'; why = s.k === 'lluvia' ? 'noche de lluvia' : 'de noche'; }
   else if (s.k === 'despejado' && w.temp >= 30) { mood = 'relajarte'; why = 'hace calor'; }
@@ -33,9 +35,11 @@ async function load(force) {
   if (!force && wx && Date.now() - wxAt < TTL) return wx;
   busy = true;
   try {
-    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${(+c.lat).toFixed(2)}&longitude=${(+c.lon).toFixed(2)}&current=temperature_2m,weather_code,is_day`);
+    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${(+c.lat).toFixed(2)}&longitude=${(+c.lon).toFixed(2)}&current=temperature_2m,weather_code,is_day&timezone=auto`);
     const j = await r.json();
-    wx = { code: +j.current.weather_code, temp: Math.round(+j.current.temperature_2m), day: !!j.current.is_day }; wxAt = Date.now();
+    // la hora de la ciudad (no la del equipo): "2026-12-15T21:30" en su huso horario
+    const hh = +String(j.current.time || '').slice(11, 13);
+    wx = { code: +j.current.weather_code, temp: Math.round(+j.current.temperature_2m), day: !!j.current.is_day, hour: Number.isFinite(hh) ? hh : null, at: Date.now() }; wxAt = Date.now();
   } catch { /* sin internet: queda el último */ } finally { busy = false; }
   return wx;
 }

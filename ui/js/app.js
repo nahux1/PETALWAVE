@@ -36,6 +36,7 @@ import { renderHome, initHome } from './home.js';
 import { renderExplore, initExplore } from './explore.js';
 import { initGsearch, open as openSearch } from './gsearch.js';
 import { initCfgNav, showCfgSection } from './cfgnav.js';
+import { loadLang } from './i18n.js';
 import { initFiestas } from './fiestas.js';
 import { initCumple } from './cumple.js';
 import { initSfx, openSfx } from './sfx.js';
@@ -421,6 +422,7 @@ function hideIntro() {
   setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 520); }, wait);
 }
 async function boot() {
+  await loadLang();   // el diccionario de inglés/portugués, antes de dibujar nada
   let server = {};
   try { server = await api.get('/api/settings'); } catch {}
   await P.load(server);

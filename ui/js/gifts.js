@@ -85,19 +85,25 @@ function store(g) {
   P.set('gifts', list.slice(0, 60));
   return true;
 }
-let es = null;
+let es = null, lastId = '', retryT = 0;
+// ids de mensajes ya leídos: si la conexión se corta, ntfy puede volver a mandar los mismos (sin esto, los avisos
+// de pareja y "sumó a Nosotros" se repetían). Se guardan los últimos 200.
+const seen = new Set(local.get('pw-gift-seen', []) || []);
+const markSeen = (id) => { seen.add(id); if (seen.size > 200) seen.delete(seen.values().next().value); local.set('pw-gift-seen', [...seen]); };
 async function listen() {
   if (es || P.get('giftsOn') === false) return;
   const topic = await inbox(await myPk());
-  const since = P.get('giftsSince') || '12h';
+  const since = lastId || local.get('pw-gift-since', '') || '12h';
   es = new EventSource(NTFY + topic + '/sse?since=' + encodeURIComponent(since));
   es.onmessage = async (e) => {
     let m; try { m = JSON.parse(e.data); } catch { return; }
-    if (m.event !== 'message' || !m.message) return;
-    P.set('giftsSince', m.id);
+    if (m.event !== 'message' || !m.message || seen.has(m.id)) return;
+    markSeen(m.id); lastId = m.id; local.set('pw-gift-since', m.id);
     const o = await unseal(m.message); if (!o) return;
     onMsg(o);
   };
+  // al cortarse, volver a conectar desde el último mensaje leído (no desde el de cuando se abrió Petalwave)
+  es.onerror = () => { try { es.close(); } catch {} es = null; clearTimeout(retryT); retryT = setTimeout(listen, 15000); };
 }
 function onMsg(o) {
   const t = o.t;
@@ -109,7 +115,7 @@ function onMsg(o) {
     toast(love ? `💌 ${g.from} te mandó una dedicatoria` : g.kind === 'capsule' ? `⏳ ${g.from} te mandó una cápsula del tiempo` : `🎁 ${g.from} te regaló ${g.songs.length > 1 ? 'una playlist' : 'una canción'}`, { sub: g.kind === 'capsule' && g.open > Date.now() ? 'se abre el ' + new Date(g.open).toLocaleDateString() : 'tocá para abrirla', ms: 9000, action: { label: 'abrir', fn: () => openGift(g.id) } });
     paintCards();
   }
-  if (t === 'couple-req' && okPk(o.fromPk)) askCouple(o);
+  if (t === 'couple-req' && okPk(o.fromPk) && coupleReqOk(o.fromPk)) askCouple(o);
   if (t === 'couple-ok' && okPk(o.fromPk)) {
     const want = P.get('coupleAsk'); if (!want || want !== o.fromPk) return;
     P.set('coupleAsk', null);
@@ -145,9 +151,22 @@ export async function addToUs(ids) {
   for (const s of pack(ids)) post(c.pk, { t: 'couple-add', song: s }).catch(() => {});
   toast('💞 sumada a Nosotros', { sub: 'a ' + c.name + ' también le aparece' });
 }
+// pedidos de pareja: uno a la vez, y del mismo remitente como mucho uno cada 10 minutos (si no, cualquiera que
+// aparece en conectados podía llenarte la pantalla de ventanas). Los que dijiste que no, no vuelven a preguntar.
+let asking = false;
+const reqAt = new Map();
+function coupleReqOk(pk) {
+  if (asking || couple() || (local.get('pw-couple-no', []) || []).includes(pk)) return false;
+  if (Date.now() - (reqAt.get(pk) || 0) < 10 * 60e3) return false;
+  reqAt.set(pk, Date.now());
+  return true;
+}
 async function askCouple(o) {
   if (couple()) return;
-  const r = await modal({ title: '💞 ' + String(o.from).slice(0, 24) + ' quiere vincularse como pareja', html: '<p>Van a tener «nuestra canción», su aniversario y la playlist «Nosotros» que arman entre los dos. Las dedicatorias entre ustedes se abren como cartas 💌.</p><p class="m">Se puede deshacer cuando quieran.</p>', actions: [{ label: 'ahora no', value: null }, { label: 'aceptar 💞', primary: true, value: 'ok' }] });
+  asking = true;
+  const r = await modal({ title: '💞 ' + String(o.from).slice(0, 24) + ' quiere vincularse como pareja', html: '<p>Van a tener «nuestra canción», su aniversario y la playlist «Nosotros» que arman entre los dos. Las dedicatorias entre ustedes se abren como cartas 💌.</p><p class="m">Se puede deshacer cuando quieran.</p>', actions: [{ label: 'no, y no preguntar más', value: 'never' }, { label: 'ahora no', value: null }, { label: 'aceptar 💞', primary: true, value: 'ok' }] });
+  asking = false;
+  if (r === 'never') { local.set('pw-couple-no', [...(local.get('pw-couple-no', []) || []), o.fromPk].slice(-50)); return; }
   if (r !== 'ok') return;
   setCouple({ name: String(o.from).slice(0, 24), pk: o.fromPk, since: '' });
   post(o.fromPk, { t: 'couple-ok' }).catch(() => {});

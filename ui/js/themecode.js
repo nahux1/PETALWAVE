@@ -17,7 +17,7 @@ export function encodeTheme(name, src) {
   return 'PWT1.' + b64u(u) + '.' + b64u(new TextEncoder().encode(String(name || 'tema').slice(0, 24)));
 }
 export function decodeTheme(code) {
-  const m = /PWT1\.([\w-]{23})\.([\w-]{0,44})/.exec(String(code || '').replace(/\s+/g, ''));
+  const m = /PWT1\.([\w-]{23})\.([\w-]{0,128})/.exec(String(code || '').replace(/\s+/g, ''));
   if (!m) return null;
   try {
     const u = unb64u(m[1]); if (u.length !== 17) return null;

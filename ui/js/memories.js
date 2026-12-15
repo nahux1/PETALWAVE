@@ -29,7 +29,12 @@ function topIn(from, to, n = 5) {
   return [...c.values()].sort((a, b) => b.n - a.n).slice(0, n).map((x) => trackOf(x.e)).filter(Boolean);
 }
 // "en esta época": un año atrás; si no hay datos, 6 meses; si no, un mes
+let tbCache = null;
 export function throwback(now = Date.now()) {
+  if (tbCache && now - tbCache.at < 3600e3) return tbCache.v;
+  const v = throwbackCalc(now); tbCache = { at: now, v }; return v;
+}
+function throwbackCalc(now) {
   for (const [days, label] of [[365, 'hace un año'], [182, 'hace 6 meses'], [30, 'hace un mes']]) {
     const mid = now - days * DAY, songs = topIn(mid - 3 * DAY, mid + 3 * DAY);
     if (songs.length) return { label, songs };
@@ -115,5 +120,7 @@ export function initMemories() {
     return card({ id: 'memories', cls: 'mem', icon: 'i-hist', title: `${tb.label} escuchabas «${s.title}»`, line: tb.songs.length > 1 ? `y ${tb.songs.length - 1} más · ${s.artist || ''}` : s.artist || '',
       actions: [{ label: '▶ escuchar', primary: true, fn: () => import('./player.js').then((p) => p.playList(tb.songs.map((x) => x.id), 0)) }, { label: 'mis recuerdos', fn: openMemories }] });
   });
-  bus.on('taste', () => paintCards());
+  // repintar como mucho cada 20 s (antes era con cada escucha, ♥ o salto)
+  let t = 0;
+  bus.on('taste', () => { if (!t) t = setTimeout(() => { t = 0; tbCache = null; paintCards(); }, 20000); });
 }

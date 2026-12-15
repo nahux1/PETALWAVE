@@ -128,7 +128,7 @@ function wire(id, peer) {
   ch.onopen = () => {
     if (!party) return;
     if (party.role === 'guest') { send(ch, { t: 'join', name: party.name }); party.es && party.es.close(); party.es = null; sysMsg('conectado a la sala ✓ · el anfitrión elige la música'); }
-    else { party.members.set(id, peer.name); send(ch, { t: 'welcome', members: [...party.members.values()], chat: party.chat.slice(-30).map((x) => (x.img ? { who: x.who, text: '🖼 imagen' } : x)), room: party.roomName || '', host: party.name, karaoke: !!party.karaoke, game: !!(party.game && party.game.on), rate: !!(party.rate && party.rate.on) }); send(ch, { t: 'reqs', on: P.get('partyReqs') !== false }); if (party.roomBg && party.roomBg.k !== 'none') send(ch, { t: 'bg', ...party.roomBg }); send(ch, sceneMsg()); hostNp(ch); broadcastMembers(); sysMsg(peer.name + ' entró', true); }
+    else { party.members.set(id, peer.name); send(ch, { t: 'welcome', members: [...party.members.values()], chat: party.chat.slice(-30).map((x) => (x.img ? { who: x.who, text: '🖼 imagen' } : x)), room: party.roomName || '', host: party.name, karaoke: !!party.karaoke, game: !!(party.game && party.game.on), guessOpen: !!(party.game && party.game.on && party.game.cur && !party.game.cur.solved), rate: !!(party.rate && party.rate.on) }); send(ch, { t: 'reqs', on: P.get('partyReqs') !== false }); if (party.roomBg && party.roomBg.k !== 'none') send(ch, { t: 'bg', ...party.roomBg }); send(ch, sceneMsg()); hostNp(ch); broadcastMembers(); sysMsg(peer.name + ' entró', true); }
     renderPanel();
   };
   ch.onclose = () => { if (party && party.role === 'host') dropPeer(id); else if (party) { toast('se cerró la sala', { kind: 'warn' }); leaveParty(true); } };
@@ -201,7 +201,7 @@ async function onPeer(id, peer, m) {
     party.roomName = String(m.room || '').slice(0, 30);
     saveRoom({ code: party.code, name: party.roomName || 'sala de ' + String(m.host || m.members[0] || 'un amigo').slice(0, 24), mine: false });
     if (m.karaoke) setKaraoke(true);
-    if (m.game) setGuessMode(true);
+    if (m.game) { setGuessMode(true); if (m.guessOpen) setGuessHidden(true); }
     if (m.rate) party.rate.on = true;
     renderPanel();
   }
@@ -925,12 +925,19 @@ function myNp() {
   const t = player.current(); if (!t || !t.ytId || engine.paused) return null;
   return { v: t.ytId, ti: String(t.title || '').slice(0, 80), a: String(t.artist || '').slice(0, 60) };
 }
-// al cambiar de canción se avisa, pero como mucho una vez cada 90 s (ntfy.sh limita los mensajes por día)
+// al cambiar de canción se avisa, pero como mucho una vez cada 5 min y hasta 120 avisos por día: ntfy.sh limita los
+// mensajes por día y por conexión, y se comparte con Juntos y los regalos
+function beatBudget() {
+  const day = new Date().toDateString(), b = local.get('pw-npbeats', {}) || {};
+  if (b.day !== day) { b.day = day; b.n = 0; }
+  if (b.n >= 120) return false;
+  b.n++; local.set('pw-npbeats', b); return true;
+}
 let npAt = 0, npT = 0;
 function npSoon() {
   if (!lobbyOn() || P.get('shareNp') === false) return;
   clearTimeout(npT);
-  npT = setTimeout(() => { npAt = Date.now(); lobbyBeat(); }, Math.max(4000, 90e3 - (Date.now() - npAt)));
+  npT = setTimeout(() => { if (!beatBudget()) return; npAt = Date.now(); lobbyBeat(); }, Math.max(4000, 300e3 - (Date.now() - npAt)));
 }
 bus.on('np', npSoon);
 function listenWith(x) {
@@ -1291,7 +1298,7 @@ export function initParty() {
   addCard('friends', () => {
     const f = friendsNow(); if (!f.length) return null;
     const el = document.createElement('div');
-    el.className = 'hcard friends';
+    el.className = 'xcard friends';
     el.innerHTML = `<div class="hc-txt"><svg class="i hc-i"><use href="#i-headset"/></svg><div><b class="hc-t">tus amigos escuchan ahora</b></div></div><div class="hfr">${f.slice(0, 4).map((x, i) => `<button type="button" class="hfrow" data-fr="${i}" title="escuchar lo mismo"><b style="color:${colorOf(x.name)}">${esc(x.name)}</b><span class="m">${esc(x.np.ti)} — ${esc(x.np.a)}</span><em>${x.room ? 'unirme' : '▶'}</em></button>`).join('')}</div>`;
     el.onclick = (e) => { const b = e.target.closest('[data-fr]'); if (b) listenWith(f[+b.dataset.fr]); };
     return el;

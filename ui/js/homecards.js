@@ -10,8 +10,8 @@ export function paintCards() {
   const home = $('#homeBody'); if (!home || busy) return;
   busy = true;
   try {
-    let box = home.querySelector(':scope > .hcards');
-    if (!box) { box = document.createElement('div'); box.className = 'hcards'; }
+    let box = home.querySelector(':scope > .xcards');
+    if (!box) { box = document.createElement('div'); box.className = 'xcards'; }
     const last = [...home.querySelectorAll(':scope > .fiestas-card')].pop();
     if (last) { if (last.nextSibling !== box) last.after(box); } else if (home.firstChild !== box) home.prepend(box);
     box.replaceChildren(...[...cards.values()].map((fn) => { try { return fn(); } catch { return null; } }).filter(Boolean));
@@ -20,14 +20,14 @@ export function paintCards() {
 }
 export function initHomeCards() {
   const home = $('#homeBody'); if (!home || obs) return;
-  obs = new MutationObserver(() => { if (!busy && !home.querySelector(':scope > .hcards')) paintCards(); });
+  obs = new MutationObserver(() => { if (!busy && !home.querySelector(':scope > .xcards')) paintCards(); });
   obs.observe(home, { childList: true });
   setInterval(paintCards, 10 * 60e3);
 }
 // una tarjeta con título, línea y botones (acciones: [{ label, fn, primary }])
 export function card({ id, cls = '', title, line, actions = [], icon = '' }) {
   const el = document.createElement('div');
-  el.className = 'hcard ' + cls; el.dataset.card = id;
+  el.className = 'xcard ' + cls; el.dataset.card = id;
   el.innerHTML = `<div class="hc-txt">${icon ? `<svg class="i hc-i"><use href="#${icon}"/></svg>` : ''}<div><b class="hc-t"></b><span class="hc-l"></span></div></div><div class="hc-act"></div>`;
   el.querySelector('.hc-t').textContent = title;
   el.querySelector('.hc-l').textContent = line || '';

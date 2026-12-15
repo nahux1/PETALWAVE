@@ -1561,18 +1561,18 @@ body.pkaraoke #sbLyrics{font-size:1.35em;line-height:1.6}
 .thmine{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end}
 
 /* ---------- tarjetas de Inicio (recuerdos, regalos, pareja, amigos, clima) ---------- */
-.hcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:10px;margin:2px 0 16px}
-.hcards[hidden]{display:none}
-.hcard{display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:1px solid var(--bd);border-radius:var(--r);background:color-mix(in srgb,var(--ac) 7%,var(--panel))}
-.hcard .hc-txt{display:flex;gap:10px;align-items:flex-start}
-.hcard .hc-i{width:20px;height:20px;color:var(--ac2);margin-top:1px}
-.hcard .hc-t{display:block;font-size:14.5px}
-.hcard .hc-l{display:block;color:var(--dim);font-size:12.5px;margin-top:2px}
-.hcard .hc-act{display:flex;gap:6px;flex-wrap:wrap}
-.hcard .hc-act .cb,.hcard .hc-act .go{border-radius:999px}
-.hcard.love{background:linear-gradient(120deg,color-mix(in srgb,#ff4d6d 22%,var(--panel)),color-mix(in srgb,#ffb3c1 14%,var(--panel)));border-color:color-mix(in srgb,#ff4d6d 45%,transparent)}
-.hcard.love .hc-i{color:#ff6b8b}
-.hcard.gift{background:color-mix(in srgb,#ffd166 12%,var(--panel))}
+.xcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:10px;margin:2px 0 16px}
+.xcards[hidden]{display:none}
+.xcard{display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:1px solid var(--bd);border-radius:var(--r);background:color-mix(in srgb,var(--ac) 7%,var(--panel))}
+.xcard .hc-txt{display:flex;gap:10px;align-items:flex-start}
+.xcard .hc-i{width:20px;height:20px;color:var(--ac2);margin-top:1px}
+.xcard .hc-t{display:block;font-size:14.5px}
+.xcard .hc-l{display:block;color:var(--dim);font-size:12.5px;margin-top:2px}
+.xcard .hc-act{display:flex;gap:6px;flex-wrap:wrap}
+.xcard .hc-act .cb,.xcard .hc-act .go{border-radius:999px}
+.xcard.love{background:linear-gradient(120deg,color-mix(in srgb,#ff4d6d 22%,var(--panel)),color-mix(in srgb,#ffb3c1 14%,var(--panel)));border-color:color-mix(in srgb,#ff4d6d 45%,transparent)}
+.xcard.love .hc-i{color:#ff6b8b}
+.xcard.gift{background:color-mix(in srgb,#ffd166 12%,var(--panel))}
 .hfr{display:flex;flex-direction:column;gap:4px}
 .hfrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--bd);border-radius:10px;background:none;color:var(--fg);font:inherit;text-align:left;cursor:pointer}
 .hfrow:hover{border-color:var(--ac)}
