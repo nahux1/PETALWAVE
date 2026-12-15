@@ -1641,3 +1641,22 @@ body.noanim .ghearts{display:none}
   .top .np-mini{min-width:0;flex:0 1 auto}
   .top .np-mini .np-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 }
+/* ¿qué escucho? */
+.askex{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.askex .cb{border-radius:999px}
+/* comentarios en el segundo exacto */
+#tcBubbles{position:fixed;left:50%;bottom:110px;translate:-50% 0;z-index:92;display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none;width:min(420px,calc(100vw - 24px))}
+.tcb{padding:8px 14px;border-radius:14px;background:color-mix(in srgb,var(--deep) 88%,transparent);border:1px solid var(--bd-on);box-shadow:0 10px 30px #0008;backdrop-filter:blur(8px);font-size:13px;animation:popIn .2s ease-out;transition:opacity .4s,transform .4s;max-width:100%}
+.tcb.live{border-color:var(--ac)}
+.tcb.out{opacity:0;transform:translateY(-8px)}
+.tcb b{color:var(--ac2)}
+@media (max-width:700px){#tcBubbles{bottom:150px}}
+/* salas abiertas y batalla */
+.genres{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.genres .cb{border-radius:999px}
+#party .pbattle{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid color-mix(in srgb,var(--ac) 45%,transparent);border-radius:10px;background:color-mix(in srgb,var(--ac) 10%,transparent)}
+#party .pbattle .go{align-self:flex-start;border-radius:999px}
+#party .pbvs{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#party .pbvs .cb{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;white-space:normal;min-height:56px}
+#party .pbvs .cb.on{background:var(--ac);border-color:var(--ac);color:var(--ink)}
+#party .pbvs .cb.on .m{color:var(--ink)}
