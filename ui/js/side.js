@@ -155,10 +155,10 @@ function lyricsHtml() {
   if (lyr.loading) return `<div class="lyr-empty loading"><svg class="i"><use href="#i-lyr"/></svg><b>buscando la letra…</b></div>`;
   if (lyr.none && lyr.cast) return empty(lyr.cast === 'radio' ? 'radio en vivo' : 'podcast', lyr.cast === 'radio' ? 'las radios no tienen letra · arriba se ve el tema que está pasando (si la radio lo manda)' : 'los podcasts no tienen letra');
   if (lyr.none && lyr.offline) return empty('✈ sin internet', 'la letra de esta canción no quedó guardada', 'cuando vuelva internet aparece sola · las letras de lo que escuchás se guardan solas');
-  if (lyr.none) return empty('sin letra',
+  if (lyr.none) return `<div class="lyr-tools">${voiceBtn()}${chordBtn()}</div>` + empty('sin letra',
     lyr.ytm && lyr.ytId ? 'YouTube Music no tiene letra para esta versión' : 'no se encontró letra para esta canción',
     lyr.online ? 'se buscó en YouTube Music y LRCLIB' : 'activá LRCLIB en ajustes → letras para buscar en más lugares');
-  const tr = lyr.tr, tools = `<div class="lyr-tools"><button class="cb sm" data-lt="tr">${tr ? 'ocultar traducción' : '🌐 traducir'}</button>${voiceBtn()}${singBtn()}</div>`;
+  const tr = lyr.tr, tools = `<div class="lyr-tools"><button class="cb sm" data-lt="tr">${tr ? 'ocultar traducción' : '🌐 traducir'}</button>${voiceBtn()}${singBtn()}${chordBtn()}</div>`;
   if (lyr.lines && lyr.lines.length) return tools + lyr.lines.map((l, i) => `<div class="ln" data-l="${i}" data-t="${l.t}">${l.text.split(' ').map((w) => `<span class="lw">${esc(w)}</span>`).join(' ')}${tr && tr[i] && tr[i] !== l.text ? `<div class="tr">${esc(tr[i])}</div>` : ''}</div>`).join('') + `<div class="src">fuente: ${esc(lyr.source)}${tr ? ' · traducción: MyMemory' : ''}</div>`;
   return tools + `<pre>${esc(lyr.plain || '')}</pre>${tr ? `<pre class="tr">${esc(tr.join('\n'))}</pre>` : ''}<div class="src">fuente: ${esc(lyr.source)} · sin marcas de tiempo</div>`;
 }
@@ -198,6 +198,24 @@ async function toggleSing() {
 bus.on('sing', (p) => {
   singPts = p;
   for (const b of document.querySelectorAll('[data-lt="sing"]')) b.outerHTML = singBtn();
+});
+
+// 🎸 acordes (chords.js): el botón muestra el acorde que suena y los anteriores, más chicos
+let chordNow = null;
+function chordBtn() {
+  if (!engine.setVoiceCut) return '';
+  if (chordNow == null) return `<button class="cb sm" data-lt="chords" title="muestra el acorde que suena, para tocar con la guitarra o el piano">🎸 acordes</button>`;
+  return `<button class="cb sm on lyr-chord" data-lt="chords" title="tocá para dejar de mostrar los acordes">🎸 <b>${esc(chordNow || '…')}</b>${chordPrev.slice(1, 4).map((c) => `<i>${esc(c)}</i>`).join('')}</button>`;
+}
+let chordPrev = [];
+async function toggleChords() {
+  const m = await import('./chords.js');
+  if (m.chordsOn()) m.stopChords(); else m.startChords();
+}
+bus.on('chord', async (c) => {
+  chordNow = c;
+  chordPrev = c ? (await import('./chords.js')).recentChords() : [];
+  for (const b of document.querySelectorAll('[data-lt="chords"]')) b.outerHTML = chordBtn();
 });
 
 // 🌐 una palabra de la letra → tu idioma (MyMemory, como la letra entera). Se guardan las últimas 500.
@@ -281,6 +299,7 @@ export function initSide() {
     if (e.target.closest('[data-lt="tr"]')) return toggleTranslation();
     if (e.target.closest('[data-lt="voz"]')) return cycleVoice();
     if (e.target.closest('[data-lt="sing"]')) return toggleSing();
+    if (e.target.closest('[data-lt="chords"]')) return toggleChords();
     const l = e.target.closest('[data-t]'); if (l) engine.seek(+l.dataset.t);
   });
   // doble clic (o mantener apretada en el celular) sobre una palabra: qué significa

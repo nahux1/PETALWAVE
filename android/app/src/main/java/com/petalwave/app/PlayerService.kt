@@ -10,6 +10,12 @@ import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.Icon
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.Handler
+import android.os.Looper
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -22,17 +28,22 @@ import java.net.URL
 
 // servicio en primer plano: mantiene Petalwave sonando con la pantalla apagada y muestra la canción
 // en la notificación y en la pantalla bloqueada, con anterior / play-pausa / siguiente y la barra de tiempo
-class PlayerService : Service() {
+class PlayerService : Service(), SensorEventListener {
     companion object {
         @Volatile var instance: PlayerService? = null
         // la interfaz avisa qué suena (ver NativeBridge.media)
         fun update(json: String) { instance?.apply(json) }
+        // la letra con tiempos de la canción que suena: la línea que se canta va en la pantalla bloqueada
+        fun lyrics(json: String) { instance?.let { s -> s.ui.post { s.setLyrics(json) } } }
+        // sensores: "dar vuelta el celu pausa" y "modo correr" (cuenta pasos con el acelerómetro, sin permisos)
+        fun sensors(flip: Boolean, run: Boolean) { instance?.let { s -> s.ui.post { s.flipOn = flip; s.runOn = run; s.syncSensors() } } }
     }
+    private val ui = Handler(Looper.getMainLooper())
 
     private var lock: PowerManager.WakeLock? = null
     private lateinit var session: MediaSession
     private var title = "Petalwave"; private var artist = "sin reproducir"; private var playing = false; private var liked = false; private var shuffle = false
-    private var pos = 0L; private var dur = 0L; private var art: Bitmap? = null; private var artUrl = ""
+    private var pos = 0L; private var posAt = 0L; private var dur = 0L; private var art: Bitmap? = null; private var artUrl = ""
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -85,7 +96,7 @@ class PlayerService : Service() {
             Notification.Action.Builder(Icon.createWithResource(this, icon), label, pi(action, code)).build()
         b.setSmallIcon(R.drawable.ic_note)
             .setContentTitle(title)
-            .setContentText(artist)
+            .setContentText(if (line.isNotBlank()) "♪ $line" else artist)
             .setLargeIcon(art)
             .setContentIntent(open)
             .setOngoing(playing)
@@ -107,7 +118,7 @@ class PlayerService : Service() {
             playing = j.optBoolean("playing")
             liked = j.optBoolean("liked")
             shuffle = j.optBoolean("shuffle")
-            pos = (j.optDouble("pos", 0.0) * 1000).toLong()
+            pos = (j.optDouble("pos", 0.0) * 1000).toLong(); posAt = SystemClock.elapsedRealtime()
             dur = (j.optDouble("dur", 0.0) * 1000).toLong()
             val cover = j.optString("cover")
             if (cover != artUrl) {
@@ -117,15 +128,79 @@ class PlayerService : Service() {
                     publish()
                 }.start()
             }
-            publish()
+            line = lineAt(now()); publish()
+            syncSensors(); lyricTick()
         } catch (_: Exception) { }
+    }
+
+    // ---------- 🎤 letra en la pantalla bloqueada ----------
+    // la interfaz manda todas las líneas con su tiempo una vez por canción; el servicio las va cambiando solo
+    // (con la pantalla apagada el WebView casi no corre, así que no se le puede pedir línea por línea)
+    private var lyrT = LongArray(0); private var lyrS = emptyArray<String>(); private var line = ""
+    private fun now() = if (playing) pos + (SystemClock.elapsedRealtime() - posAt) else pos
+    private fun lineAt(ms: Long): String { var i = -1; for (k in lyrT.indices) { if (lyrT[k] <= ms + 150) i = k else break }; return if (i >= 0) lyrS[i] else "" }
+    private fun setLyrics(json: String) {
+        try {
+            val a = org.json.JSONArray(json)
+            lyrT = LongArray(a.length()) { (a.getJSONArray(it).getDouble(0) * 1000).toLong() }
+            lyrS = Array(a.length()) { a.getJSONArray(it).getString(1) }
+        } catch (_: Exception) { lyrT = LongArray(0); lyrS = emptyArray() }
+        line = lineAt(now()); publish(); lyricTick()
+    }
+    private val lyrRun = Runnable { lyricTick() }
+    private fun lyricTick() {
+        ui.removeCallbacks(lyrRun)
+        if (!playing || lyrT.isEmpty()) return
+        val l = lineAt(now()); if (l != line) { line = l; publish() }
+        // la próxima vez: justo cuando empieza la línea siguiente
+        val t = now(); val nx = lyrT.firstOrNull { it > t + 150 } ?: return
+        ui.postDelayed(lyrRun, (nx - 150 - t).coerceIn(80, 10_000))
+    }
+
+    // ---------- sensores: dar vuelta el celu y contar pasos ----------
+    private var flipOn = false; private var runOn = false; private var listening = false
+    private var downSince = 0L; private var upSince = 0L; private var flipPaused = false
+    private var gAvg = 9.8; private var lastStep = 0L; private val steps = ArrayDeque<Long>(); private var lastCad = 0L
+    private fun syncSensors() {
+        val want = (flipOn && (playing || flipPaused)) || (runOn && playing)
+        if (want == listening) return
+        val sm = getSystemService(SENSOR_SERVICE) as SensorManager
+        val acc = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+        if (want) sm.registerListener(this, acc, SensorManager.SENSOR_DELAY_GAME) else { sm.unregisterListener(this); flipPaused = false; steps.clear() }
+        listening = want
+    }
+    override fun onAccuracyChanged(s: Sensor?, a: Int) {}
+    override fun onSensorChanged(e: SensorEvent) {
+        val x = e.values[0]; val y = e.values[1]; val z = e.values[2]; val t = SystemClock.elapsedRealtime()
+        if (flipOn) {
+            // boca abajo (pantalla contra la mesa) y quieto un segundo: pausa. Al levantarlo, sigue.
+            val g = Math.sqrt((x * x + y * y + z * z).toDouble())
+            val still = Math.abs(g - 9.8) < 1.2
+            if (z < -8.3 && still) { if (downSince == 0L) downSince = t } else downSince = 0
+            if (z > -3) { if (upSince == 0L) upSince = t } else upSince = 0
+            if (playing && downSince > 0 && t - downSince > 1000) { flipPaused = true; downSince = 0; MainActivity.cmd("pause") }
+            else if (flipPaused && upSince > 0 && t - upSince > 400) { flipPaused = false; upSince = 0; MainActivity.cmd("play") }
+        }
+        if (runOn && playing) {
+            // un paso = un pico del largo de la aceleración bien por encima del promedio (como mínimo 0,25 s entre pasos)
+            val g = Math.sqrt((x * x + y * y + z * z).toDouble())
+            gAvg = gAvg * 0.95 + g * 0.05
+            if (g - gAvg > 2.2 && t - lastStep > 250) { lastStep = t; steps.addLast(t) }
+            while (steps.isNotEmpty() && t - steps.first() > 10_000) steps.removeFirst()
+            if (t - lastCad > 5000) {
+                lastCad = t
+                val spm = if (steps.size >= 8) ((steps.size - 1) * 60_000.0 / (steps.last() - steps.first())).toInt() else 0
+                MainActivity.cmd("cadence:$spm")
+            }
+        }
     }
 
     @Synchronized
     private fun publish() {
         session.setMetadata(MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, title)
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, if (line.isNotBlank()) "♪ $line" else artist)
+            .putString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST, artist)
             .putLong(MediaMetadata.METADATA_KEY_DURATION, dur)
             .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art)
             .build())
@@ -140,6 +215,8 @@ class PlayerService : Service() {
 
     override fun onDestroy() {
         instance = null
+        ui.removeCallbacksAndMessages(null)
+        if (listening) (getSystemService(SENSOR_SERVICE) as SensorManager).unregisterListener(this)
         PlayerWidget.push(this, "Petalwave", "tocá para abrir", false, null)
         session.release()
         lock?.release(); lock = null

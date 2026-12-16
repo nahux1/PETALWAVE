@@ -14,6 +14,15 @@ const canPlay = (id) => !gate || gate(T(id));
 // modo DJ (dj.js): decide cómo pasar a la siguiente (tempo, momento justo); devuelve true si se encarga
 let transition = null;
 export function setTransition(fn) { transition = fn; }
+// 💿 la que sigue en la cola es la próxima del mismo disco (pista 4 → 5): pasa sin silencio ni fundido
+function albumNext(t) {
+  if (!t || P.get('gapless') === false || djOn() || engine.native || S.repeat === 'one' || t.remote || t.video || !t.album || !t.trackNo) return null;
+  const n = T(S.queue[S.qi + 1]);
+  if (!n || n.remote || n.video || n.album !== t.album || (n.albumArtist || n.artist) !== (t.albumArtist || t.artist)) return null;
+  const sameDisc = (n.discNo || 1) === (t.discNo || 1);
+  return (sameDisc && n.trackNo === t.trackNo + 1) || (!sameDisc && n.discNo === (t.discNo || 1) + 1 && n.trackNo === 1) ? n : null;
+}
+engine.peekNext = () => albumNext(current());
 export const djOn = () => P.get('dj') === true && !engine.native;
 const fadeLen = () => (djOn() ? +P.get('djFade') || 8 : +P.get('crossfade') || 0);
 let errors = 0;
@@ -99,7 +108,7 @@ async function start(i, { fade = 0, autoplay = true, startAt = 0, silent = false
   if (!silent) { S.history = [id, ...S.history.filter((x) => x !== id)].slice(0, 200); }
   sess = { id, sec: 0 };
   engine.setSongDb(+P.get('vol').perSong[id] || 0);
-  engine.crossfade = t.live ? 0 : fadeLen();
+  engine.crossfade = t.live || albumNext(t) ? 0 : fadeLen();   // disco sin cortes: sin fundido
   themeForTrack(t);
   renderNP();
   bus.emit('queue');

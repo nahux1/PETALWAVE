@@ -3,7 +3,7 @@ import { $, bus, api, esc, fmtLong, coverUrl, icon } from './core.js';
 import { D, T, loadAuto } from './data.js';
 import { playList, radio } from './player.js';
 import { go } from './library.js';
-import { musicDNA } from './taste.js';
+import { musicDNA, tasteWords } from './taste.js';
 
 let range = 'month';
 // 🧬 tu ADN musical: el perfil que usan las recomendaciones, el aleatorio inteligente y el DJ (taste.js musicDNA)
@@ -17,6 +17,7 @@ function dnaHtml() {
   const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
   return `<div class="h3" style="margin-top:22px">🧬 tu ADN musical</div>
     <div class="m">lo que Petalwave aprendió de lo que escuchás entero y lo que salteás · lo usan las recomendaciones, el aleatorio y el DJ</div>
+    ${(() => { const w = tasteWords(d); return w.length ? `<div class="dna-words"><b>💬 tu gusto en palabras</b><p>${w.map(esc).join(' ')}</p></div>` : ''; })()}
     <div class="dna">
       <div class="dna-c"><div class="dna-h">estilos</div>${d.styles.map((x) => `<div class="dna-r"><span>${esc(x.name)}</span>${bar(x.v)}</div>`).join('') || '<div class="m">todavía no hay datos</div>'}</div>
       <div class="dna-c"><div class="dna-h">artistas</div>${d.artists.map((x) => `<div class="dna-r"><span data-raw>${esc(x.name)}</span>${bar(x.v)}</div>`).join('') || '<div class="m">todavía no hay datos</div>'}</div>
