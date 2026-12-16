@@ -10,6 +10,7 @@ import { activeBuiltin, ownHidden, sceneUrl, colorKey } from './wallgallery.js';
 // resolución interna por efecto (los suaves aguantan muy poca, los de puntos necesitan más)
 const QUALITY = { aurora: 0.3, waves: 0.55, stars: 0.7, rain: 0.6, bokeh: 0.35, nebula: 0.22, sakura: 0.5, grid: 0.5, fireflies: 0.4, drizzle: 0.6, snow: 0.5 };
 
+let pausedAt = 0;
 let cv, x, W = 0, H = 0, mode = 'none', raf = 0, tmo = 0, last = 0, t = 0, colors = liveColors(), state = {}, bass = 0, freq = null;
 const cfg = () => C();
 
@@ -233,7 +234,13 @@ const DRAW = {
 function frame(now) {
   raf = 0;
   if (mode === 'none' || document.hidden || document.body.classList.contains('mini')) return;
-  const c = cfg(), fps = c.bgFps || 30;
+  const c = cfg();
+  // en pausa casi no se dibuja: 6 cuadros por segundo (el movimiento sigue, más lento) y, después de un minuto
+  // sin música, queda un cuadro fijo hasta que vuelva a sonar. Era lo que más gastaba con la app quieta
+  // (informe de Carlos: 73-89 % de un núcleo en reposo). Vuelve solo al reproducir, cambiar el tema o la ventana.
+  if (engine.paused) { if (!pausedAt) pausedAt = now; } else pausedAt = 0;
+  const still = pausedAt && now - pausedAt > 60e3;
+  const fps = pausedAt && now - pausedAt > 2500 ? 6 : c.bgFps || 30;
   if (now - last < 1000 / fps - 7) { later(1000 / fps - (now - last)); return; }
   const dt = Math.min(0.1, (now - (last || now)) / 1000); last = now;
   readBass();
@@ -242,7 +249,7 @@ function frame(now) {
   t += dt * (c.bgSpeed || 1) * slow;
   (DRAW[mode] || DRAW.aurora)();
   cv.style.opacity = String((c.bgOpacity ?? 80) / 100);
-  if (document.body.classList.contains('noanim')) return;   // sin animaciones: queda un cuadro fijo
+  if (document.body.classList.contains('noanim') || still) return;   // sin animaciones o un minuto en pausa: cuadro fijo
   later(1000 / fps);
 }
 // el próximo cuadro: esperar con un temporizador y recién ahí pedir el cuadro. Antes se pedía uno en cada
@@ -333,7 +340,8 @@ function syncVideo() {
 
 export function initBg() {
   cv = $('#bgfx'); x = cv.getContext('2d');
-  addEventListener('resize', () => { if (mode !== 'none') resize(); });
+  // con el cuadro fijo (pausa larga) el bucle está quieto: al cambiar la ventana o el tema se dibuja de nuevo
+  addEventListener('resize', () => { if (mode !== 'none') { resize(); if (!raf) { pausedAt = 0; startFx(); } } });
   document.addEventListener('visibilitychange', () => { syncVideo(); if (!document.hidden) startFx(); });
   let lastPick = cfg().wpPick;
   bus.on('custom', () => {
@@ -346,7 +354,8 @@ export function initBg() {
   // los fondos incluidos se pintan con los colores del tema: se rehacen al cambiarlo
   bus.on('theme', () => { refreshColors(); setTimeout(() => { refreshColors(); applyBuiltin(); }, 800); setTimeout(() => { refreshColors(); applyBuiltin(); }, 1600); });
   bus.on('np', () => { setTimeout(refreshColors, 900); setTimeout(refreshColors, 1700); });
-  bus.on('eng:state', () => { syncVideo(); if (mode !== 'none' && !raf) startFx(); });
+  bus.on('eng:state', () => { syncVideo(); if (mode !== 'none' && !raf) { pausedAt = 0; startFx(); } });
+  bus.on('theme:changed', () => { if (mode !== 'none' && !raf) { pausedAt = 0; startFx(); } });
   bus.on('prefs', () => { syncVideo(); startFx(); });
   bus.on('wallpaper', loadWallpaper);
   // el modo mini cambia la clase del body: volver a arrancar al salir

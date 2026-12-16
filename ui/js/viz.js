@@ -54,6 +54,15 @@ function frame(now) {
   if (now - lastFrame < 1000 / fps - 7) { const w = 1000 / fps - (now - lastFrame) - 6; if (w > 4) setTimeout(() => requestAnimationFrame(frame), w); else requestAnimationFrame(frame); return; }
   lastFrame = now;
   if (document.hidden) { running = false; return; }
+  // ningún visualizador a la vista (panel escondido, interfaz cómoda, otra pantalla): no se lee el audio.
+  // Se vuelve a mirar dos veces por segundo, por si aparece uno (pantalla completa, mini, panel)
+  let anyShown = false;
+  for (const [cv] of views) if (cv.isConnected && cv.offsetParent && cv.clientWidth) { anyShown = true; break; }
+  if (!anyShown) {
+    if (engine.paused) { running = false; return; }
+    setTimeout(() => requestAnimationFrame(frame), 500);
+    return;
+  }
   readAudio();
   if (VC.vizColor === 'rainbow') rainbow(now);
   let anyEnergy = false;
