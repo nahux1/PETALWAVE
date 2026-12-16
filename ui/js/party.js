@@ -135,7 +135,7 @@ function wire(id, peer) {
   const ch = peer.ch;
   ch.onopen = () => {
     if (!party) return;
-    if (party.role === 'guest') { send(ch, { t: 'join', name: party.name, av: myAvatar() || undefined }); party.es && party.es.close(); party.es = null; sysMsg('conectado a la sala ✓ · el anfitrión elige la música'); }
+    if (party.role === 'guest') { send(ch, { t: 'join', name: party.name, av: myAvatar() || undefined }); if (myAvatar()) party.avatars.set(party.name, myAvatar()); party.es && party.es.close(); party.es = null; sysMsg('conectado a la sala ✓ · el anfitrión elige la música'); }
     else { party.members.set(id, peer.name); send(ch, { t: 'welcome', members: [...party.members.values()], chat: party.chat.slice(-30).map((x) => (x.img ? { who: x.who, text: '🖼 imagen' } : x)), room: party.roomName || '', host: party.name, karaoke: !!party.karaoke, genre: party.genre || '', game: !!(party.game && party.game.on), guessOpen: !!(party.game && party.game.on && party.game.cur && !party.game.cur.solved), rate: !!(party.rate && party.rate.on) }); send(ch, { t: 'reqs', on: P.get('partyReqs') !== false }); if (party.roomBg && party.roomBg.k !== 'none') send(ch, { t: 'bg', ...party.roomBg }); send(ch, sceneMsg()); hostNp(ch); broadcastMembers(); sysMsg(peer.name + ' entró', true); }
     renderPanel();
   };
@@ -1141,7 +1141,7 @@ bus.on('profile', () => {
   if (!party) return;
   const av = myAvatar();
   if (party.role === 'host') { if (av) party.avatars.set(party.name, av); else party.avatars.delete(party.name); toAll({ t: 'av', name: party.name, av: av || '' }); }
-  else send(party.peers.get('host').ch, { t: 'av', av: av || '' });
+  else { send(party.peers.get('host').ch, { t: 'av', av: av || '' }); if (av) party.avatars.set(party.name, av); else party.avatars.delete(party.name); }
   renderPanel();
 });
 bus.on('custom', sceneSoon); bus.on('perf', sceneSoon); bus.on('prefs', (k) => { if (k === 'fiestas') sceneSoon(); });
