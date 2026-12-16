@@ -47,6 +47,7 @@ import { initGifts } from './gifts.js';
 import { initWeather } from './weather.js';
 import { initWeekly } from './weekly.js';
 import { initComments, addComment } from './tcomments.js';
+import { initProfile } from './profile.js';
 import { listen as listenSong, initRecognize } from './recognize.js';
 import { initComfort, toggleCar } from './comfort.js';
 import { applyCustom, C, setC, FULL_BG, FULL_VIZ, cyclePerf } from './custom.js';
@@ -461,6 +462,7 @@ async function boot() {
   initAlarm();
   initRemote();
   initParty();
+  initProfile();
   initCast();
   initDj();
   initGenCovers();

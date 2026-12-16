@@ -9,6 +9,7 @@ import { fireworks, countdown, season, specialDay, setRoomSnow } from './fiestas
 import { setFxOverride, currentFx } from './bgfx.js';
 import { REACTS, PICKER, icon, emojify, plain } from './pwemoji.js';
 import { lockSfx } from './sfx.js';
+import { okAv, myAvatar, myMini, avatarHtml } from './profile.js';
 import { receiveComment } from './tcomments.js';
 import { myPk } from './gifts.js';
 import { addCard, paintCards } from './homecards.js';
@@ -71,6 +72,7 @@ export async function createParty(pub = false, fixed = null) {
   const roomName = fixed && fixed.name ? String(fixed.name).trim().slice(0, 30) : '';
   party = { role: 'host', code, roomName, me: 'h' + rid(), name, peers: new Map(), members: new Map(), chat: [], banned: [], public: !!pub, ...extrasInit(), ...(await derive(code)) };
   if (roomName) saveRoom({ code, name: roomName, mine: true });
+  if (myAvatar()) party.avatars.set(name, myAvatar());
   hostTrack = '';
   setTimeout(onHostTrack, 0);
   party.members.set(party.me, name);
@@ -133,7 +135,7 @@ function wire(id, peer) {
   const ch = peer.ch;
   ch.onopen = () => {
     if (!party) return;
-    if (party.role === 'guest') { send(ch, { t: 'join', name: party.name }); party.es && party.es.close(); party.es = null; sysMsg('conectado a la sala ✓ · el anfitrión elige la música'); }
+    if (party.role === 'guest') { send(ch, { t: 'join', name: party.name, av: myAvatar() || undefined }); party.es && party.es.close(); party.es = null; sysMsg('conectado a la sala ✓ · el anfitrión elige la música'); }
     else { party.members.set(id, peer.name); send(ch, { t: 'welcome', members: [...party.members.values()], chat: party.chat.slice(-30).map((x) => (x.img ? { who: x.who, text: '🖼 imagen' } : x)), room: party.roomName || '', host: party.name, karaoke: !!party.karaoke, genre: party.genre || '', game: !!(party.game && party.game.on), guessOpen: !!(party.game && party.game.on && party.game.cur && !party.game.cur.solved), rate: !!(party.rate && party.rate.on) }); send(ch, { t: 'reqs', on: P.get('partyReqs') !== false }); if (party.roomBg && party.roomBg.k !== 'none') send(ch, { t: 'bg', ...party.roomBg }); send(ch, sceneMsg()); hostNp(ch); broadcastMembers(); sysMsg(peer.name + ' entró', true); }
     renderPanel();
   };
@@ -185,7 +187,11 @@ function unban(i) {
 async function onPeer(id, peer, m) {
   if (!party) return;
   if (party.role === 'host') {
-    if (m.t === 'join') { peer.name = String(m.name || peer.name).slice(0, 24); if (isBanned(peer.uid, peer.name)) { peer.kicked = true; send(peer.ch, { t: 'kicked', ban: true }); setTimeout(() => dropPeer(id), 400); return; } party.members.set(id, peer.name); broadcastMembers(); renderPanel(); }
+    if (m.t === 'join') { peer.name = String(m.name || peer.name).slice(0, 24); if (isBanned(peer.uid, peer.name)) { peer.kicked = true; send(peer.ch, { t: 'kicked', ban: true }); setTimeout(() => dropPeer(id), 400); return; } party.members.set(id, peer.name);
+      if (okAv(m.av)) { party.avatars.set(peer.name, m.av); toAll({ t: 'av', name: peer.name, av: m.av }, id); }
+      for (const [n, av] of party.avatars) if (n !== peer.name) send(peer.ch, { t: 'av', name: n, av });
+      broadcastMembers(); renderPanel(); }
+    if (m.t === 'av') { if (Date.now() - (peer.avAt || 0) < 3000) return; peer.avAt = Date.now(); if (okAv(m.av)) party.avatars.set(peer.name, m.av); else party.avatars.delete(peer.name); toAll({ t: 'av', name: peer.name, av: okAv(m.av) ? m.av : '' }, id); renderPanel(); }
     if (m.t === 'chat') { if (guessHit(id, peer.name, m.text)) return; chat(peer.name, m.text, true); }
     if (m.t === 'react') { const e = String(m.e || ''); if (!REACTS.includes(e) || Date.now() - (peer.reactAt || 0) < 350) return; peer.reactAt = Date.now(); react(peer.name, e, id); }
     if (m.t === 'rate') rateVote(id, +m.s);
@@ -199,7 +205,7 @@ async function onPeer(id, peer, m) {
       if (!n || n === peer.name || Date.now() - (peer.nickAt || 0) < 4000) return;
       peer.nickAt = Date.now();
       if (isBanned('', n)) return;   // no puede tomar el nombre de alguien bloqueado
-      const old = peer.name; peer.name = n; party.members.set(id, n); broadcastMembers();
+      const old = peer.name; peer.name = n; party.members.set(id, n); moveAv(old, n); broadcastMembers();
       sysMsg(`${old} ahora se llama ${n}`, true); renderPanel(); return;
     }
     if (m.t === 'img' && okImg(m.data) && Date.now() - (peer.imgAt || 0) > 3000) { peer.imgAt = Date.now(); chatImg(peer.name, m.data); }
@@ -216,6 +222,7 @@ async function onPeer(id, peer, m) {
     renderPanel();
   }
   if (m.t === 'react') floatReact(String(m.who || ''), String(m.e || ''));
+  if (m.t === 'av') { const n = String(m.name || '').slice(0, 24); if (n) { if (okAv(m.av)) party.avatars.set(n, m.av); else party.avatars.delete(n); renderPanel(); } }
   if (m.t === 'scene') { party.scene = { fx: String(m.fx || ''), snow: !!m.snow, on: m.on !== false }; applyScene(); }
   if (m.t === 'fx') onFx(m);
   if (m.t === 'handoff') party.handoff = { to: String(m.to || '').slice(0, 24) };
@@ -779,7 +786,7 @@ export async function changeNick(given) {
   P.set('partyName', n);
   if (party) {
     const old = party.name; party.name = n;
-    if (party.role === 'host') { party.members.set(party.me, n); broadcastMembers(); sysMsg(`${old} ahora se llama ${n}`, true); renderPanel(); }
+    if (party.role === 'host') { party.members.set(party.me, n); moveAv(old, n); broadcastMembers(); sysMsg(`${old} ahora se llama ${n}`, true); renderPanel(); }
     else send(party.peers.get('host').ch, { t: 'nick', name: n });
   }
   lobbySoon();
@@ -846,11 +853,11 @@ function colorOf(n) {
   return COLORS[h % COLORS.length];
 }
 const hostName = () => (party.role === 'host' ? party.name : [...party.members.values()][0]);
-const whoTag = (n) => `<b class="pwho" style="color:${colorOf(n)}">${n && n === hostName() ? '<span class="crown" title="anfitrión">👑</span>' : ''}${esc(n)}</b>`;
+const whoTag = (n) => `${n ? avatarHtml(n, party && party.avatars.get(n), 18) : ''}<b class="pwho" style="color:${colorOf(n)}">${n && n === hostName() ? '<span class="crown" title="anfitrión">👑</span>' : ''}${esc(n)}</b>`;
 
 function memberChips(host) {
   const role = (h) => `<i>(${h ? 'anfitrión' : 'invitado'})</i>`;
-  const chip = (n, h, extra = '') => `<span style="--c:${colorOf(n)}"${h ? ' class="phost"' : ''}>${h ? '<span class="crown">👑</span>' : ''}<b>${esc(n)}</b> ${role(h)}${extra}</span>`;
+  const chip = (n, h, extra = '') => `<span style="--c:${colorOf(n)}"${h ? ' class="phost"' : ''}>${avatarHtml(n, party.avatars.get(n), 18)}${h ? '<span class="crown">👑</span>' : ''}<b>${esc(n)}</b> ${role(h)}${extra}</span>`;
   if (!host) return [...party.members.values()].map((n, i) => chip(n, i === 0)).join('');
   return [...party.members.entries()].map(([id, n]) => id === party.me ? chip(n, true)
     : chip(n, false, `<button class="ico" data-kick="${esc(id)}" title="expulsar (puede volver con el código)">⏏</button><button class="ico" data-ban="${esc(id)}" title="bloquear (no puede volver)">⛔</button>`)).join('');
@@ -893,7 +900,7 @@ async function lobbyBeat() {
   clearTimeout(lobby.soonT); lobby.soonT = 0;
   const id = beatId(); if (!id) return;
   lobby.lastBeat = Date.now(); lobby.sentId = id;
-  await lobbyPost(lobbyOn() ? { t: 'here', uid: id, name: P.get('partyName'), room: myRoom(), pk: await myPk().catch(() => ''), np: myNp() } : { t: 'here', uid: id, anon: 1 });
+  await lobbyPost(lobbyOn() ? { t: 'here', uid: id, name: P.get('partyName'), av: myMini() || undefined, room: myRoom(), pk: await myPk().catch(() => ''), np: myNp() } : { t: 'here', uid: id, anon: 1 });
 }
 // algo cambió (sala nueva, alguien entró): se avisa pronto, pero nunca más de una vez cada 20 s
 function lobbySoon() {
@@ -924,8 +931,9 @@ async function startLobby() {
         if (o.anon) lobby.people.set(o.uid, { anon: true, at });
         else if (typeof o.name === 'string' && o.name.trim()) {
           const r = o.room && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(o.room.code || '') ? { code: o.room.code, n: Math.max(1, Math.min(13, +o.room.n || 1)), max: 13 } : null;
+          const av = okAv(o.av, 2600) ? o.av : '';
           const np = o.np && /^[\w-]{11}$/.test(o.np.v || '') ? { v: o.np.v, ti: String(o.np.ti || '').slice(0, 80), a: String(o.np.a || '').slice(0, 60) } : null;
-          lobby.people.set(o.uid, { name: o.name.trim().slice(0, 24), room: r, at, pk: typeof o.pk === 'string' && /^[\w-]{86,90}$/.test(o.pk) ? o.pk : '', np });
+          lobby.people.set(o.uid, { name: o.name.trim().slice(0, 24), av, room: r, at, pk: typeof o.pk === 'string' && /^[\w-]{86,90}$/.test(o.pk) ? o.pk : '', np });
         }
       }
       lobbyViews();
@@ -975,14 +983,14 @@ function listenWith(x) {
   player.playList([id], 0);
   toast(`🎵 escuchando lo mismo que ${x.name}`, { sub: x.np.ti });
 }
-export const lobbyPeople = () => lobbyList().named.map((x) => ({ name: x.name, pk: x.pk, np: x.np, room: x.room }));
+export const lobbyPeople = () => lobbyList().named.map((x) => ({ name: x.name, av: x.av, pk: x.pk, np: x.np, room: x.room }));
 export const friendsNow = () => lobbyList().named.filter((x) => x.np);
 export { listenWith };
 
 function lobbyHtml() {
   const { named, anon } = lobbyList();
   const rooms = named.filter((x) => x.room).length;
-  const rows = named.map((x) => `<div class="lbrow"><span class="dot"></span><b style="color:${colorOf(x.name)}">${esc(x.name)}</b>${x.room
+  const rows = named.map((x) => `<div class="lbrow"><span class="dot"></span>${avatarHtml(x.name, x.av, 22)}<b style="color:${colorOf(x.name)}">${esc(x.name)}</b>${x.room
     ? `<span class="m">🌐 sala pública · ${x.room.n}/${x.room.max}</span><button class="cb" data-lbjoin="${esc(x.room.code)}"${x.room.n >= x.room.max ? ' disabled title="está llena"' : ''}>unirme</button>`
     : x.np ? `<span class="m" title="${esc(x.np.ti + ' — ' + x.np.a)}">🎵 ${esc(x.np.ti)}</span><button class="cb" data-lbnp="${esc(x.np.v)}" title="escuchar lo mismo">▶</button>` : '<span class="m">conectado</span>'}${x.pk ? `<button class="ico" data-lbgift="${esc(x.name)}" title="regalarle una canción">🎁</button>` : ''}</div>`).join('');
   const more = anon ? `<div class="lbrow"><span class="dot anon"></span><span class="m">👤 ${named.length ? 'y ' : ''}${anon} ${anon === 1 ? 'persona' : 'personas'}${named.length ? ' más' : ''} sin mostrar su nombre</span></div>` : '';
@@ -1058,7 +1066,7 @@ export async function openParty() {
 // reacciones flotantes, quién puso cada canción, karaoke y fuegos para todos, "adiviná la canción",
 // ronda de estrellas, la playlist de la juntada y salas guardadas con nombre
 function extrasInit() {
-  return { by: new Map(), played: [], karaoke: false, game: { on: false, scores: {}, cur: null, round: 0 }, rate: { on: false, cur: null, results: [], mine: 0 }, fwAt: 0, guessHidden: false };
+  return { avatars: new Map(), by: new Map(), played: [], karaoke: false, game: { on: false, scores: {}, cur: null, round: 0 }, rate: { on: false, cur: null, results: [], mine: 0 }, fwAt: 0, guessHidden: false };
 }
 
 // --- 5. reacciones flotantes (suben por la pantalla de todos) ---
@@ -1129,7 +1137,21 @@ function applyScene() {
 }
 let sceneT = 0;
 const sceneSoon = () => { if (!party || party.role !== 'host') return; clearTimeout(sceneT); sceneT = setTimeout(() => party && toAll(sceneMsg()), 600); };
+bus.on('profile', () => {
+  if (!party) return;
+  const av = myAvatar();
+  if (party.role === 'host') { if (av) party.avatars.set(party.name, av); else party.avatars.delete(party.name); toAll({ t: 'av', name: party.name, av: av || '' }); }
+  else send(party.peers.get('host').ch, { t: 'av', av: av || '' });
+  renderPanel();
+});
 bus.on('custom', sceneSoon); bus.on('perf', sceneSoon); bus.on('prefs', (k) => { if (k === 'fiestas') sceneSoon(); });
+
+// la foto sigue a la persona cuando cambia el apodo (el anfitrión avisa con el nombre nuevo)
+function moveAv(old, n) {
+  if (!party || !party.avatars.has(old)) return;
+  const av = party.avatars.get(old); party.avatars.delete(old); party.avatars.set(n, av);
+  if (party.role === 'host') toAll({ t: 'av', name: n, av });
+}
 
 // --- 8. quién la puso ---
 function hostNpText() {
@@ -1484,7 +1506,7 @@ export function initParty() {
     const f = friendsNow(); if (!f.length) return null;
     const el = document.createElement('div');
     el.className = 'xcard friends';
-    el.innerHTML = `<div class="hc-txt"><svg class="i hc-i"><use href="#i-headset"/></svg><div><b class="hc-t">tus amigos escuchan ahora</b></div></div><div class="hfr">${f.slice(0, 4).map((x, i) => `<button type="button" class="hfrow" data-fr="${i}" title="escuchar lo mismo"><b style="color:${colorOf(x.name)}">${esc(x.name)}</b><span class="m">${esc(x.np.ti)} — ${esc(x.np.a)}</span><em>${x.room ? 'unirme' : '▶'}</em></button>`).join('')}</div>`;
+    el.innerHTML = `<div class="hc-txt"><svg class="i hc-i"><use href="#i-headset"/></svg><div><b class="hc-t">tus amigos escuchan ahora</b></div></div><div class="hfr">${f.slice(0, 4).map((x, i) => `<button type="button" class="hfrow" data-fr="${i}" title="escuchar lo mismo">${avatarHtml(x.name, x.av, 26)}<b style="color:${colorOf(x.name)}">${esc(x.name)}</b><span class="m">${esc(x.np.ti)} — ${esc(x.np.a)}</span><em>${x.room ? 'unirme' : '▶'}</em></button>`).join('')}</div>`;
     el.onclick = (e) => { const b = e.target.closest('[data-fr]'); if (b) listenWith(f[+b.dataset.fr]); };
     return el;
   });
