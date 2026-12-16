@@ -6,9 +6,10 @@ las de `AGENTS.md` (el asistente de Carlos, Codex); si se cambian, se cambian en
 ## Reglas generales (iguales en CLAUDE.md y AGENTS.md)
 
 ### Equipo y responsabilidades
-- **Nahux1** (propietario): desarrollo de **Windows y Android**. Rama `dev/nahux1`. Asistente: Claude.
-- **Carlos** (`carclopez-dev`): desarrollo de **Linux** (ventana Electron en `desktop/`) y
-  **optimizaciones coordinadas**. Rama `dev/carlos`. Asistente: Codex.
+- **Nahux1** (propietario): desarrollo de **Android y Linux** (app de Android en `android/`, ventana
+  Electron en `desktop/` y sus paquetes). Rama `dev/nahux1`. Asistente: Claude.
+- **Carlos** (`carclopez-dev`): desarrollo de **Windows** (ventana WebView2, instalador, actualizador
+  y paquetes de Windows) y **optimizaciones coordinadas**. Rama `dev/carlos`. Asistente: Codex.
 - La rama **`test`** es de Carlos, según lo acordado entre los dos.
 - Los módulos **compartidos entre plataformas** (`ui/`, `server.js`, `src/`, `index.html`) se
   coordinan cuando las tareas de los dos coinciden.
@@ -63,7 +64,7 @@ romper.
   algo compartido, en los otros también.
 - **Plataforma, actualizador, instalador o empaquetado:** probar en un entorno controlado y
   aislado (copia aparte, perfil nuevo, sin tocar la instalación ni los datos del usuario) y, antes
-  de publicar, en el equipo real de esa plataforma.
+  de publicar, en el equipo real de esa plataforma (Windows: Carlos; Android y Linux: Nahux1).
 - **Mediciones de rendimiento y benchmarks intensivos:** solo cuando la tarea es de rendimiento
   o hay una sospecha concreta; cortos, en copias aisladas y frenando si el equipo se satura.
 - **Errores urgentes en producción:** se informan primero; la corrección se acuerda entre los dos
@@ -78,6 +79,6 @@ romper.
 
 ## Instrucciones particulares de Claude
 - Trabajar en `dev/nahux1` (o en una rama de tarea creada desde ahí o desde `develop`).
-- Enfoque en Windows y Android; Linux es de Carlos.
+- Enfoque en Android y Linux; Windows es de Carlos.
 - Probar los cambios en el Petalwave instalado de Nahux1 (con respaldo previo en `~/Respaldos/`).
 - Responder en español rioplatense, en palabras simples.
