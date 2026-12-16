@@ -233,7 +233,7 @@ const DRAW = {
 
 function frame(now) {
   raf = 0;
-  if (mode === 'none' || document.hidden || document.body.classList.contains('mini')) return;
+  if (mode === 'none' || document.hidden || document.body.classList.contains('mini') || document.body.classList.contains('app-bg')) return;
   const c = cfg();
   // en pausa casi no se dibuja: 6 cuadros por segundo (el movimiento sigue, más lento) y, después de un minuto
   // sin música, queda un cuadro fijo hasta que vuelva a sonar. Era lo que más gastaba con la app quieta
@@ -333,7 +333,7 @@ function syncVideo() {
   const vid = $('#wpVid'); if (!vid || vid.hidden) return;
   const c = cfg();
   // en máximo rendimiento el video de fondo queda quieto (se ve el primer cuadro)
-  const stop = document.hidden || document.body.classList.contains('mini') || document.body.classList.contains('noanim') || perf() === 'maximo' || (c.wpVidSync && engine.paused);
+  const stop = document.hidden || document.body.classList.contains('mini') || document.body.classList.contains('app-bg') || document.body.classList.contains('noanim') || perf() === 'maximo' || (c.wpVidSync && engine.paused);
   vid.playbackRate = c.wpRate || 1;
   if (stop) vid.pause(); else vid.play().catch(() => {});
 }

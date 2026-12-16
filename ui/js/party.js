@@ -1466,6 +1466,14 @@ function battleHtml(host) {
   return `<div class="pbattle"><b>⚔️ ${v.final ? 'final' : 'batalla'}: votá</b><div class="pbvs">${['a', 'b'].map((k) => `<button type="button" class="cb${party.myVote === k ? ' on' : ''}" data-bv="${k}"><b>${k.toUpperCase()}${pl === k.toUpperCase() ? ' ♪' : ''}</b> ${esc(v[k].ti)}<span class="m">${esc(v[k].ar)} · de ${esc(v[k].w)}</span></button>`).join('')}</div></div>`;
 }
 
+// un mensaje tuyo en el chat de la sala (lo usa el puntaje de karaoke)
+export function sayInParty(text) {
+  if (!party) return false;
+  if (party.role === 'host') chat(party.name, text);
+  else send(party.peers.get('host').ch, { t: 'chat', text: String(text).slice(0, 300) });
+  return true;
+}
+
 // --- 10. comentarios en el segundo exacto: lo que comentás en la sala lo ven todos en ese momento ---
 export function shareComment(c) {
   if (!party) return;

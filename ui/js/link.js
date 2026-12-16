@@ -98,6 +98,11 @@ export async function bringFromPc() {
   api.post('/api/link/now', { cmd: 'pause' }).catch(() => {});
   toast(`📲 sigue acá lo que sonaba en ${pcName()}`, { sub: `${n} ${n === 1 ? 'canción' : 'canciones'} en la cola`, ms: 2600 });
 }
+// en la PC: "📱 seguir en el celular"
+export async function sendToPhone() {
+  try { await api.post('/api/link/sendphone', {}); } catch (e) { return toast('no se pudo', { sub: e.message, kind: 'warn' }); }
+  toast('📱 listo: abrí Petalwave en el celular', { sub: 'sigue ahí en el mismo segundo y acá se pausa · vale por 3 minutos', ms: 4500 });
+}
 export async function sendToPc() {
   const { handoffQueue } = await import('./remotectl.js'), { engine } = await import('./audio.js'), player = await import('./player.js');
   const tracks = handoffQueue();
@@ -106,6 +111,30 @@ export async function sendToPc() {
   catch (e) { return toast('no se pudo pasar a la PC', { sub: e.message, kind: 'warn', ms: 4500 }); }
   if (!engine.paused) player.toggle();
   toast(`💻 sigue en ${pcName()}`, { ms: 2200 });
+}
+
+// ---------- en el celular: mirar la PC cada 30 s mientras la app está a la vista ----------
+// - si la PC aparece en la WiFi (llegaste a casa) y estás escuchando: "¿seguís en la PC?"
+// - si en la PC tocaron "📱 seguir en el celular": se trae sola
+// Con la app en segundo plano no se mira (no gasta batería): se mira apenas la abrís.
+let seenPc = null, tookSend = +(localStorage.getItem('pw-link-took') || 0), watchT = 0;
+async function watchPc() {
+  if (!isPcLinked() || document.body.classList.contains('app-bg')) return;
+  let r = null;
+  try { r = await api.get('/api/link/now'); } catch { seenPc = false; return; }
+  const was = seenPc; seenPc = true;
+  if (r.send && r.send.at > tookSend) {
+    tookSend = r.send.at; localStorage.setItem('pw-link-took', String(tookSend));
+    return bringFromPc();
+  }
+  const { engine } = await import('./audio.js');
+  if (was === false && !engine.paused) toast(`🏠 ${pcName()} está cerca`, { sub: '¿seguís escuchando en la PC?', ms: 9000, action: { label: '💻 seguir en la PC', fn: sendToPc } });
+}
+function startWatch() {
+  clearInterval(watchT);
+  watchT = setInterval(watchPc, 30e3);
+  setTimeout(watchPc, 3000);
+  document.addEventListener('pw-visible', (e) => { if (e.detail !== false) setTimeout(watchPc, 800); });
 }
 
 // el código QR / de texto de la PC
@@ -173,7 +202,9 @@ export async function bindLinkSettings() {
   // PC
   let st = {}; try { st = await api.get('/api/link'); } catch {}
   box.innerHTML = `<label class="cfrow"><span>dejar que el celular se vincule<span class="m">${st.on ? (st.urls && st.urls.length ? 'activado · ' + esc(st.urls[0].replace(/^http:\/\/|\/$/g, '')) : 'activado, pero la PC no está en una red') : st.error ? 'no se pudo: ' + esc(st.error) : 'apagado'}${st.phone ? ' · celular conectado ' + ago(st.phone.at) : ''}</span></span><input type="checkbox" id="cLink" ${st.on ? 'checked' : ''}></label>
-    <div class="cfrow"><span>vincular un celular<span class="m">en el celular: ajustes → vincular PC y celular</span></span><button class="cb sm" id="cLinkQr">📱 mostrar código QR</button></div>`;
+    <div class="cfrow"><span>vincular un celular<span class="m">en el celular: ajustes → vincular PC y celular</span></span><button class="cb sm" id="cLinkQr">📱 mostrar código QR</button></div>
+    ${st.on ? `<div class="cfrow"><span>pasar la música al celular<span class="m">lo que suena acá sigue en el celular, en el mismo segundo (se pasa cuando abrís Petalwave en el celular, hasta 3 minutos)</span></span><button class="cb sm" id="cLinkSend">📱 seguir en el celular</button></div>` : ''}`;
+  const sb = $('#cLinkSend'); if (sb) sb.onclick = sendToPhone;
   const c = $('#cLink');
   c.onchange = async () => { st = await api.post('/api/link/config', { on: c.checked }); (await import('./remotectl.js')).setPushing(st.on); bindLinkSettings(); if (st.on) showLinkQr(); };
   $('#cLinkQr').onclick = async () => { if (!c.checked) { await api.post('/api/link/config', { on: true }); bindLinkSettings(); } showLinkQr(); };
@@ -227,4 +258,5 @@ export function initLink() {
   });
   bus.on('lib:loaded', () => { if (isPcLinked()) loadPcLibrary(); });
   setTimeout(loadPcLibrary, 1500);
+  startWatch();
 }

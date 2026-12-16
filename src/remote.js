@@ -107,7 +107,8 @@ class Remote {
     if (req.method === 'GET' && P === '/l/library') return json(200, { items: L.library() });
     if (req.method === 'GET' && P === '/l/playlists') return json(200, { items: L.playlists() });
     // pasar la música: el celular pide qué suena acá (para seguir allá) o manda lo suyo (para seguir acá)
-    if (req.method === 'GET' && P === '/l/now') return json(200, { state: this.state, at: this.stateAt, now: Date.now() });
+    // send: en la PC tocaron "📱 seguir en el celular" (vale 3 minutos; el celular lo toma cuando mira)
+    if (req.method === 'GET' && P === '/l/now') return json(200, { state: this.state, at: this.stateAt, now: Date.now(), send: this.sendToPhone && Date.now() - this.sendToPhone.at < 180e3 ? this.sendToPhone : null });
     if (req.method === 'POST' && P === '/l/now') {
       let body = '';
       for await (const c of req) { body += c; if (body.length > 2e5) return json(413, {}); }

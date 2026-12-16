@@ -413,6 +413,7 @@ async function route(req, res) {
     if (lanWanted()) await remote.start(); else remote.stop();
     return U.json(res, 200, linkStatus());
   }
+  if (p === '/api/link/sendphone' && M === 'POST') { remote.sendToPhone = { at: Date.now() }; return U.json(res, 200, { ok: true, phone: remote.lastPhone }); }
   if (p === '/api/remote/state' && M === 'POST') { const b = await body(); if (b.state && typeof b.state === 'object') remote.setState(b.state); return U.json(res, 200, { ok: true }); }
 
   // ---------- Discord: "Escuchando …" en tu perfil ----------

@@ -158,7 +158,7 @@ function lyricsHtml() {
   if (lyr.none) return empty('sin letra',
     lyr.ytm && lyr.ytId ? 'YouTube Music no tiene letra para esta versión' : 'no se encontró letra para esta canción',
     lyr.online ? 'se buscó en YouTube Music y LRCLIB' : 'activá LRCLIB en ajustes → letras para buscar en más lugares');
-  const tr = lyr.tr, tools = `<div class="lyr-tools"><button class="cb sm" data-lt="tr">${tr ? 'ocultar traducción' : '🌐 traducir'}</button>${voiceBtn()}</div>`;
+  const tr = lyr.tr, tools = `<div class="lyr-tools"><button class="cb sm" data-lt="tr">${tr ? 'ocultar traducción' : '🌐 traducir'}</button>${voiceBtn()}${singBtn()}</div>`;
   if (lyr.lines && lyr.lines.length) return tools + lyr.lines.map((l, i) => `<div class="ln" data-l="${i}" data-t="${l.t}">${l.text.split(' ').map((w) => `<span class="lw">${esc(w)}</span>`).join(' ')}${tr && tr[i] && tr[i] !== l.text ? `<div class="tr">${esc(tr[i])}</div>` : ''}</div>`).join('') + `<div class="src">fuente: ${esc(lyr.source)}${tr ? ' · traducción: MyMemory' : ''}</div>`;
   return tools + `<pre>${esc(lyr.plain || '')}</pre>${tr ? `<pre class="tr">${esc(tr.join('\n'))}</pre>` : ''}<div class="src">fuente: ${esc(lyr.source)} · sin marcas de tiempo</div>`;
 }
@@ -183,6 +183,43 @@ function cycleVoice() {
   engine.setVoiceCut(n[0]);
   if (n[0] === 1) toast('🎤 modo karaoke', { sub: 'se saca la voz que está al medio · con algunas canciones queda un eco', ms: 2600 });
   paintLyrics();
+}
+
+// 🎙 puntaje de karaoke (singscore.js): el botón muestra los puntos en vivo
+let singPts = null;
+function singBtn() {
+  if (!navigator.mediaDevices || !engine.setVoiceCut) return '';
+  return `<button class="cb sm${singPts != null ? ' on' : ''}" data-lt="sing" title="cantá y el micrófono te da puntos según qué tan afinado vas (no se graba nada)">${singPts != null ? `🎙 ${singPts} pts · parar` : '🎙 puntaje'}</button>`;
+}
+async function toggleSing() {
+  const m = await import('./singscore.js');
+  if (m.singing()) m.stopSinging(true); else await m.startSinging();
+}
+bus.on('sing', (p) => {
+  singPts = p;
+  for (const b of document.querySelectorAll('[data-lt="sing"]')) b.outerHTML = singBtn();
+});
+
+// 🌐 una palabra de la letra → tu idioma (MyMemory, como la letra entera). Se guardan las últimas 500.
+const WORD_KEY = 'pw-lyr-words';
+async function wordMeaning(raw, el) {
+  const word = String(raw || '').replace(/^[^\p{L}\p{N}']+|[^\p{L}\p{N}']+$/gu, '').toLowerCase().slice(0, 40);
+  if (!word) return;
+  const to = getLang(), cache = local.get(WORD_KEY, {}) || {}, ck = to + ':' + word;
+  el.classList.add('lw-hit'); setTimeout(() => el.classList.remove('lw-hit'), 1200);
+  let out = cache[ck];
+  if (!out) {
+    try {
+      const r = await fetch('https://api.mymemory.translated.net/get?' + new URLSearchParams({ q: word, langpair: 'autodetect|' + to }), { signal: AbortSignal.timeout(8000) }).then((x) => x.json());
+      if (r.quotaFinished || r.responseStatus === 429) return toast('se terminaron las traducciones gratis de hoy', { kind: 'warn' });
+      out = String((r.responseData && r.responseData.translatedText) || '').trim().slice(0, 80);
+      if (!out) throw new Error('sin respuesta');
+      const keys = Object.keys(cache); if (keys.length > 500) for (const k of keys.slice(0, 100)) delete cache[k];
+      cache[ck] = out; local.set(WORD_KEY, cache);
+    } catch { return toast('no pude traducir esa palabra', { sub: '¿hay internet?', kind: 'warn', ms: 2200 }); }
+  }
+  if (out.toLowerCase() === word) return toast(`🌐 «${word}»`, { sub: 'ya está en tu idioma (o no tiene traducción)', ms: 2400 });
+  toast(`🌐 ${word} → ${out}`, { sub: 'doble clic en cualquier palabra de la letra', ms: 4000 });
 }
 
 // traducir la letra (MyMemory: gratis, ~5000 letras por día sin cuenta). Cada traducción se guarda y no se vuelve a pedir.
@@ -243,7 +280,14 @@ export function initSide() {
   for (const id of ['#sbLyrics', '#fLyrics']) $(id).addEventListener('click', (e) => {
     if (e.target.closest('[data-lt="tr"]')) return toggleTranslation();
     if (e.target.closest('[data-lt="voz"]')) return cycleVoice();
+    if (e.target.closest('[data-lt="sing"]')) return toggleSing();
     const l = e.target.closest('[data-t]'); if (l) engine.seek(+l.dataset.t);
+  });
+  // doble clic (o mantener apretada en el celular) sobre una palabra: qué significa
+  for (const id of ['#sbLyrics', '#fLyrics']) for (const ev of ['dblclick', 'contextmenu']) $(id).addEventListener(ev, (e) => {
+    const w = e.target.closest('.lw'); if (!w) return;
+    e.preventDefault(); window.getSelection()?.removeAllRanges();
+    wordMeaning(w.textContent, w);
   });
   bus.on('queue', () => { renderQueue(); renderHist(); });
   bus.on('np', (t) => { if (tab === 'lyrics' || !$('#full').hidden) loadLyrics(t); else lyr = { id: null }; });

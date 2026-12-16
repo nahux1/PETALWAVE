@@ -892,9 +892,14 @@ body.full-on .shell,body.full-on .top{visibility:hidden}
 @media (max-width:900px){.fmain{grid-template-columns:1fr}.fright{display:none}}
 
 /* ---------- actualizaciones ---------- */
-#tUpd{background:var(--ac);color:var(--ink);font-weight:700;animation:updPulse 2.4s ease-in-out infinite}
+/* el aviso late con un aro aparte que solo cambia su opacidad (lo resuelve la placa de video sin redibujar) y
+   se queda quieto después de unos 20 s. Antes animaba la sombra del botón para siempre: con la app quieta en
+   Linux eso solo gastaba ~38 % de un núcleo, porque redibujaba la barra de arriba (con desenfoque) en cada cuadro */
+#tUpd{background:var(--ac);color:var(--ink);font-weight:700;position:relative}
+#tUpd::after{content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:0 0 0 4px color-mix(in srgb,var(--ac) 30%,transparent);opacity:0;pointer-events:none;will-change:opacity;animation:updPulse 2.4s ease-in-out 8}
 #tUpd .up{font-size:12px}
-@keyframes updPulse{50%{box-shadow:0 0 0 4px color-mix(in srgb,var(--ac) 30%,transparent)}}
+.lw-hit{background:color-mix(in srgb,var(--ac) 35%,transparent);border-radius:4px}
+@keyframes updPulse{50%{opacity:1}}
 .upd-notes{max-height:38vh;overflow:auto;margin:10px 0;padding:10px 12px;border:1px solid var(--bd);border-radius:var(--r-sm);background:color-mix(in srgb,var(--ink) 45%,transparent);font-size:12px;line-height:1.6}
 .upd-bar{position:relative;height:26px;border-radius:var(--r-sm);background:color-mix(in srgb,var(--ink) 55%,transparent);overflow:hidden;border:1px solid var(--bd)}
 .upd-bar i{position:absolute;inset:0 auto 0 0;width:0;background:linear-gradient(90deg,var(--ac3),var(--ac));transition:width .25s}
