@@ -194,7 +194,7 @@ function refreshAppMemory() {
     appMemory = { appMem: mb, appMemComplete: true, appMemParts: [{ name: 'Node.js', mb }] };
     return;
   }
-  if (appMemoryRunning || Date.now() - appMemoryAt < 10000) return;
+  if (appMemoryRunning || Date.now() - appMemoryAt < 30000) return;   // abrir PowerShell cuesta: como mucho cada 30 s
   appMemoryRunning = true;
   const script = `$ErrorActionPreference='Stop'; $ps=@(Get-CimInstance Win32_Process); $byId=@{}; foreach($p in $ps){$byId[[int]$p.ProcessId]=$p}; $root=${process.pid}; $parent=${process.ppid}; if($byId.ContainsKey($parent) -and $byId[$parent].Name -ieq 'petalwave.exe'){$root=$parent}; $ids=New-Object 'System.Collections.Generic.List[int]'; [void]$ids.Add([int]$root); do{$old=$ids.Count; foreach($p in $ps){if($ids.Contains([int]$p.ParentProcessId) -and !$ids.Contains([int]$p.ProcessId)){[void]$ids.Add([int]$p.ProcessId)}}}while($ids.Count -gt $old); [void]$ids.Remove([int]$PID); $rows=@(foreach($id in $ids){$p=Get-Process -Id $id -ErrorAction SilentlyContinue; if($p){[pscustomobject]@{name=$p.ProcessName;mb=[Math]::Round($p.WorkingSet64/1MB,1)}}}); ConvertTo-Json -InputObject $rows -Compress`;
   execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 8000, maxBuffer: 1024 * 1024 }, (err, stdout) => {
@@ -203,7 +203,7 @@ function refreshAppMemory() {
     if (err) {
       console.warn('no se pudo medir la memoria de todos los procesos de Petalwave:', err.message);
       const mb = nodeMem();
-      appMemory = { appMem: mb, appMemComplete: false, appMemParts: [{ name: 'Node.js', mb }] };
+      appMemory = { appMem: mb, appMemComplete: false, appMemParts: [{ name: 'Node.js', mb }], appMemNote: 'no se pudo consultar los procesos (' + String(err.message || '').slice(0, 80) + ')' };
       return;
     }
     try {
@@ -211,7 +211,10 @@ function refreshAppMemory() {
       const grouped = new Map();
       for (const row of [].concat(rows || [])) grouped.set(row.name, (grouped.get(row.name) || 0) + (+row.mb || 0));
       const parts = [...grouped].map(([name, mb]) => ({ name, mb: Math.round(mb * 10) / 10 }));
-      appMemory = { appMem: Math.round(parts.reduce((sum, p) => sum + p.mb, 0) * 10) / 10, appMemComplete: true, appMemParts: parts };
+      // ¿quedó adentro la ventana? (petalwave.exe con su WebView2). Si Node se abrió aparte (pruebas, navegador),
+      // la ventana no es "hija" y la cifra sería solo la de Node: se marca como parcial y se dice por qué
+      const hasWindow = parts.some((p) => /^(petalwave|msedgewebview2)$/i.test(p.name));
+      appMemory = { appMem: Math.round(parts.reduce((sum, p) => sum + p.mb, 0) * 10) / 10, appMemComplete: hasWindow, appMemParts: parts, appMemNote: hasWindow ? '' : 'la ventana no está en el árbol de procesos de Node: solo se mide el servidor' };
     } catch (e) {
       console.warn('no se pudo interpretar el uso de memoria de Petalwave:', e.message);
       const mb = nodeMem();
@@ -225,7 +228,7 @@ function sysStats() {
   return {
     cpu: dt > 0 ? Math.round(100 * (1 - di / dt)) : 0, ram: Math.round(100 * (1 - os.freemem() / os.totalmem())),
     ramUsed: Math.round((os.totalmem() - os.freemem()) / 1048576), ramTotal: Math.round(os.totalmem() / 1048576),
-    host: os.hostname(), appMem: appMemory.appMem, appMemComplete: appMemory.appMemComplete, appMemParts: appMemory.appMemParts,
+    host: os.hostname(), appMem: appMemory.appMem, appMemComplete: appMemory.appMemComplete, appMemParts: appMemory.appMemParts, appMemNote: appMemory.appMemNote || '',
   };
 }
 
@@ -862,7 +865,7 @@ function allowed(req) {
 // - CSP: la interfaz solo carga código propio (nada de scripts de otros sitios) y no se puede meter dentro de otra página
 // - nosniff / DENY / no-referrer: el navegador no adivina tipos, no se puede enmarcar y no se filtra la dirección local
 const SEC_HEADERS = {
-  'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' https://ws.audioscrobbler.com https://ntfy.sh https://api.mymemory.translated.net; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' https://ws.audioscrobbler.com https://ntfy.sh https://api.mymemory.translated.net https://api.open-meteo.com https://geocoding-api.open-meteo.com; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',

@@ -233,7 +233,7 @@ function headerHtml(list) {
       return big('💻 ' + pcName(), null, kind, `<button class="cb" data-h="pcsync">${icon('sync')} juntar playlists y ♥</button>${miss ? `<button class="cb" data-h="pcdl">${icon('dl')} bajar al celular (${miss})</button>` : ''}`);
     }
     case 'pl': { const p = D.playlists.find((x) => x.id === view.key) || (view.key === 'liked' ? { id: 'liked', name: 'Me gusta', tracks: [] } : null);
-      const shareBtn = `<button class="cb" data-h="sharepl" title="código QR para pasarla a otro Petalwave">${icon('qr')} compartir</button>`;
+      const shareBtn = `<button class="cb" data-h="sharepl" title="código QR para pasarla a otro Petalwave">${icon('qr')} compartir</button><button class="cb" data-h="giftpl" title="regalarla con un mensaje, dedicarla o guardarla en una cápsula del tiempo">${icon('gift')} regalar</button>`;
       const editBtn = `<button class="cb" data-h="editpl" title="cambiar el orden, sacar canciones o el nombre">✎ editar</button>`;
       if (p && p.id === 'liked') return big('Me gusta', firstCover(list), p.tracks.length ? `${p.tracks.length} ${p.tracks.length === 1 ? 'canción' : 'canciones'} · tocá ♥ en el reproductor para sumar más` : 'todavía vacía: tocá ♥ mientras suena una canción', p.tracks.length ? editBtn + shareBtn : '');
       return p ? big(p.name, firstCover(list), 'playlist', `${p.tracks.length ? editBtn : ''}${shareBtn}${keepBtn('pl:' + p.id, list)}${p.tracks.length ? '' : '<button class="cb" data-h="rename">renombrar</button>'}<button class="cb danger" data-h="delpl">borrar</button>`) : ''; }
@@ -300,6 +300,7 @@ function bindHeader(head, list) {
   }));
   head.querySelectorAll('[data-h]').forEach((b) => (b.onclick = async () => {
     if (b.dataset.h === 'sharepl') return sharePlaylist(view.key);
+    if (b.dataset.h === 'giftpl') { const p = D.playlists.find((x) => x.id === view.key); if (p) return import('./gifts.js').then((m) => m.sendGift({ ids: p.tracks, title: p.name })); return; }
     if (b.dataset.h === 'recsnew') {
       // otra tanda de verdad: se cambia el azar y lo que se acaba de mostrar queda para después
       reshuffle(ids);
@@ -470,6 +471,11 @@ export function trackMenu(x, y, idsArg) {
     ] },
     plIn && { label: 'quitar de esta playlist', icon: 'x', fn: async () => { await plOp({ id: plIn, remove: chosen }); render(); } },
     (view.type === 'recs' || view.type === 'disc' || view.type === 'mix') && { label: 'no me interesa', icon: 'x', fn: () => notInterested(chosen) },
+    { sep: true },
+    { label: chosen.length > 1 ? 'regalar estas canciones…' : 'regalar o dedicar…', icon: 'gift', fn: () => import('./gifts.js').then((m) => m.sendGift({ ids: chosen })) },
+    { label: 'guardar en una cápsula del tiempo…', icon: 'alarm', fn: () => import('./gifts.js').then((m) => m.sendGift({ ids: chosen, kind: 'capsule' })) },
+    one && { label: 'un recuerdo en esta canción…', icon: 'hist', fn: () => import('./memories.js').then((m) => m.editMemo(one)) },
+    P.get('couple') && { label: 'sumar a Nosotros (pareja)', icon: 'heart', fn: () => import('./gifts.js').then((m) => m.addToUs(chosen)) },
     { sep: true },
     one && { label: 'ir al artista', icon: 'radio', fn: () => go({ type: 'artist', key: one._a }) },
     one && one.album && { label: 'ir al álbum', icon: 'folder', fn: () => go({ type: 'album', key: { album: one.album, artist: one.albumArtist || one.artist } }) },

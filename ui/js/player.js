@@ -25,8 +25,11 @@ function persist() {
   const st = { queue: S.queue.slice(0, 2000), qi: S.qi, repeat: S.repeat, shuffle: S.shuffle, pos: engine.time || 0, history: S.history.slice(0, 200) };
   P.all().player = st; P.save();
 }
-setInterval(() => { if (!engine.paused) persist(); }, 6000);
+// la posición se guarda cada 15 s mientras suena (antes cada 6 s: escribía todas las preferencias en el disco y en el
+// servidor, que en Android es el de Python). Al cerrar o cambiar de canción se guarda igual.
+setInterval(() => { if (!engine.paused) persist(); }, 15000);
 addEventListener('beforeunload', persist);
+bus.on('eng:state', (st) => { if (st === 'pause') persist(); });   // en Android la app puede cerrarse sin avisar
 
 export function restore() {
   const st = P.get('player');

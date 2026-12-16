@@ -35,7 +35,18 @@ import { initTikTok } from './tiktok.js';
 import { renderHome, initHome } from './home.js';
 import { renderExplore, initExplore } from './explore.js';
 import { initGsearch, open as openSearch } from './gsearch.js';
-import { initCfgNav } from './cfgnav.js';
+import { initCfgNav, showCfgSection } from './cfgnav.js';
+import { loadLang } from './i18n.js';
+import { initFiestas } from './fiestas.js';
+import { initCumple } from './cumple.js';
+import { initSfx, openSfx } from './sfx.js';
+import { initThemeCodes } from './themecode.js';
+import { initHomeCards } from './homecards.js';
+import { initMemories } from './memories.js';
+import { initGifts } from './gifts.js';
+import { initWeather } from './weather.js';
+import { initWeekly } from './weekly.js';
+import { initComments, addComment } from './tcomments.js';
 import { listen as listenSong, initRecognize } from './recognize.js';
 import { initComfort, toggleCar } from './comfort.js';
 import { applyCustom, C, setC, FULL_BG, FULL_VIZ, cyclePerf } from './custom.js';
@@ -67,7 +78,7 @@ function setWs(ws) {
 bus.on('ws', setWs);
 bus.on('open-settings', async (sec) => {
   setWs('cfg');
-  for (let k = 0; k < 20; k++) { const el = sec && document.getElementById('cfg-' + sec); if (el) { el.scrollIntoView({ block: 'start', behavior: 'smooth' }); break; } await new Promise((r) => setTimeout(r, 100)); }
+  for (let k = 0; k < 20; k++) { const el = sec && document.getElementById('cfg-' + sec); if (el) { showCfgSection(el); el.scrollIntoView({ block: 'start', behavior: 'smooth' }); break; } await new Promise((r) => setTimeout(r, 100)); }
 });
 
 // atajos del ícono de Android (solo navegan: "¿qué suena?" abre la pantalla pero espera que toques para grabar)
@@ -124,9 +135,12 @@ function applyPrefsClasses() {
   document.body.classList.toggle('noblur', !P.get('blur'));
   document.body.classList.toggle('noanim', !P.get('anim'));
   document.body.classList.toggle('compact', !!P.get('compact'));
+  document.body.classList.toggle('easy', P.get('easyUi') !== false);   // interfaz cómoda (de fábrica); false = la clásica
   $$('[data-act="compact"]').forEach((b) => b.classList.toggle('on', !!P.get('compact')));
 }
-bus.on('prefs', () => { applyPrefsClasses(); renderLib(); });
+// la biblioteca se redibuja solo si se está viendo (al entrar a Biblioteca se dibuja igual de nuevo)
+const libShown = () => P.get('ws') === 'music';
+bus.on('prefs', () => { applyPrefsClasses(); if (libShown()) renderLib(); });
 function toggleCompact() { P.set('compact', !P.get('compact')); applyPrefsClasses(); renderLib(); toast(P.get('compact') ? 'modo compacto' : 'modo normal', { ms: 1200 }); }
 let miniOn = false;
 function toggleMini(force) {
@@ -150,7 +164,7 @@ const ACTIONS = {
   fwd: () => player.seekBy(10), back: () => player.seekBy(-10), fwdLong: () => player.seekBy(30), backLong: () => player.seekBy(-30),
   shuffle: () => player.toggleShuffle(), repeat: () => player.toggleRepeat(),
   mute: () => player.toggleMute(), volUp: () => player.setVol(P.get('vol').master + 0.05), volDown: () => player.setVol(P.get('vol').master - 0.05),
-  vol: () => toggleVolPop(), eq: () => openEq(), radio: () => player.radio(), like: () => likeCurrent(),
+  vol: () => toggleVolPop(), eq: () => openEq(), sfx: () => openSfx($('[data-act="sfx"]')), tcomment: () => addComment(), radio: () => player.radio(), like: () => likeCurrent(),
   dislike: () => { const t = player.current(); if (!t) return; nope(t); toast('anotado: menos de esto', { sub: 'tus recomendaciones se ajustan' }); player.next(); },
   sleep: () => {
     const b = $('[data-act="sleep"]').getBoundingClientRect();
@@ -372,6 +386,10 @@ const clock = () => { $('#tClock').textContent = new Date().toTimeString().slice
 clock(); setInterval(clock, 10000);
 async function sys() {
   if (document.hidden || miniOn) return;
+  // solo si se ve: CPU/RAM de la barra (la interfaz cómoda la esconde) o la memoria en ajustes → sistema.
+  // En Windows medir la memoria abre PowerShell; en Android lo responde el servidor de Python: no gastar de gusto.
+  const seen = (id) => { const e = document.getElementById(id); return !!(e && e.offsetParent); };
+  if (!seen('tCpu') && !seen('tRam') && !seen('cMem')) return;
   try {
     const s = await api.get('/api/sys');
     $('#tCpu').textContent = s.cpu + '%';
@@ -408,13 +426,23 @@ function hideIntro() {
   setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 520); }, wait);
 }
 async function boot() {
+  await loadLang();   // el diccionario de inglés/portugués, antes de dibujar nada
   let server = {};
   try { server = await api.get('/api/settings'); } catch {}
   await P.load(server);
   applyPrefsClasses();
+  if (P.get('easyUi') === undefined && !P.get('easyUiSeen')) setTimeout(() => {   // una sola vez: avisar que hay interfaz nueva y cómo volver
+    P.set('easyUiSeen', true);
+    toast('🪄 interfaz nueva, más simple', { sub: 'si preferís la de antes: ajustes → interfaz → apagá "interfaz cómoda"', ms: 7000 });
+  }, 2500);
   applyTheme();
   applyCustom();
-  bus.on('custom', debounce(() => renderLib(), 150));
+  initFiestas();
+  initCumple();
+  initSfx();
+  initThemeCodes();
+  initHomeCards(); initMemories(); initGifts(); initWeather(); initWeekly(); initComments();
+  bus.on('custom', debounce(() => { if (libShown()) renderLib(); }, 150));
   initLibrary();
   initSide();
   initDownloads();
