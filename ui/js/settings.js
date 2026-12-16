@@ -7,6 +7,7 @@ const isAndroid = !!window.PetalwaveNative;
 const niceAndroid = (f) => f.replace(/^\/storage\/emulated\/0\/?/, 'Teléfono › ').replace(/^\/storage\/([\w-]+)\/?/, 'Tarjeta SD › ').replace(/\//g, ' › ');
 import { allThemes, setTheme, setDyn } from './theme.js';
 import { customizerHtml, bindCustomizer, PERF, perf, setPerf } from './custom.js';
+import { hwInfo, hwText, TIERS } from './hw.js';
 import { checkUpdate, openUpdate } from './update.js';
 import { setCaps } from './caps.js';
 import { linkSettingsHtml, bindLinkSettings } from './link.js';
@@ -165,6 +166,7 @@ export async function renderSettings() {
       <div class="cfrow"><span></span><button class="cb" id="cKeysReset">restaurar</button></div>
     </div>
     <div class="cfgsec"><h3>⚡ rendimiento ${tip('Elegí cuánto gasta petalwave. Tus ajustes no se borran: el modo solo apaga efectos mientras está puesto. También con el botón de la barra de arriba.')}</h3>
+      <label class="cfrow"><span>🖥 adaptar al equipo${tip('Petalwave mide la memoria (RAM), los núcleos y la velocidad del procesador al abrir, y en equipos viejos o modestos pone solo un modo más liviano (por ejemplo, en una PC de 2 GB: máximo rendimiento, y gasta menos en segundo plano). Si elegís un modo a mano, se respeta.')}<span class="m">${esc(hwInfo() ? hwText() + ' → nivel ' + (TIERS[hwInfo().tier] || {}).name : 'se mide al abrir Petalwave')}</span></span><input type="checkbox" data-p="perfAuto" ${p.perfAuto !== false ? 'checked' : ''}></label>
       <div class="perfs">${Object.entries(PERF).map(([k, m]) => `<button class="perf-o ${perf() === k ? 'on' : ''}" data-perf="${k}"><b>${m.icon} ${esc(m.name)}</b><span class="m">${esc(m.desc)}</span></button>`).join('')}</div>
       ${chk('blur', 'desenfoque de fondo', 'apagalo si la PC va lenta')}
       ${chk('anim', 'animaciones')}

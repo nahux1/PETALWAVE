@@ -27,6 +27,10 @@ try { fs.writeFileSync(logFile, ''); } catch {}
 
 app.setName('Petalwave');
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+// 🖥 equipo con poca memoria (3 GB o menos): Chromium achica sus memorias internas (imágenes, caché de la GPU,
+// procesos de fondo). La interfaz además pone sola el modo «máximo rendimiento» (ui/js/hw.js)
+const LOW_RAM = os.totalmem() <= 3.2 * 1024 ** 3 || process.env.PW_LOW_RAM === '1';
+if (LOW_RAM) app.commandLine.appendSwitch('enable-low-end-device-mode');
 if (process.env.PW_DEBUG_PORT && !app.isPackaged) app.commandLine.appendSwitch('remote-debugging-port', process.env.PW_DEBUG_PORT);   // pruebas
 // X11 (XWayland en Wayland): el mini reproductor necesita poder ubicarse en la pantalla y quedar siempre arriba,
 // y Wayland no deja que una app elija dónde va su ventana

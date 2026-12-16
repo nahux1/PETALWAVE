@@ -30,6 +30,7 @@ import { initParty } from './party.js';
 import { initCast } from './cast.js';
 import { initDj } from './dj.js';
 import { initPhone } from './phone.js';
+import { initHw } from './hw.js';
 import { focusOn, toggleFocus } from './focus.js';
 import { initGenCovers } from './gencover.js';
 import { initMap } from './musicmap.js';
@@ -469,6 +470,7 @@ async function boot() {
   initCast();
   initDj();
   initPhone();
+  initHw();
   initGenCovers();
   initMap();
   initTikTok();

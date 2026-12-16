@@ -9,6 +9,7 @@ import { engine } from './audio.js';
 import * as player from './player.js';
 import { T } from './data.js';
 import { djInfo, analyze, canAnalyze } from './dj.js';
+import { lowHw } from './hw.js';
 
 const nat = window.PetalwaveNative;
 
@@ -55,7 +56,7 @@ function pickNext() {
   let best = -1, bg = 1;
   for (let i = from; i < to; i++) {
     const t = T(S.queue[i]), d = t && djInfo(t.id);
-    if (!d) { if (t && canAnalyze(t) && i < from + 6) analyze(t); continue; }   // medir de a poco las que vienen
+    if (!d) { if (t && canAnalyze(t) && i < (lowHw() ? from + 2 : from + 6)) analyze(t); continue; }   // celu liviano: de a menos   // medir de a poco las que vienen
     const g = tempoGap(d.b, run.cad);
     if (g < bg - 0.02) { bg = g; best = i; }
   }

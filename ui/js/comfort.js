@@ -38,10 +38,10 @@ async function battery() {
     else return;
   } catch { return; }
   if (level <= 0.2 && !charging && !saved && perf() !== 'maximo') {
-    saved = perf(); setPerf('maximo');
+    saved = perf(); setPerf('maximo', true);
     toast('batería baja: modo ahorro ⚡', { sub: 'sin efectos ni animaciones hasta que cargues', ms: 3500 });
   } else if (saved && (charging || level >= 0.3)) {
-    setPerf(saved); saved = null;
+    setPerf(saved, true); saved = null;
     toast('volvió el modo normal ✦', { ms: 2000 });
   }
 }

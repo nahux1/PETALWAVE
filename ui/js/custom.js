@@ -73,8 +73,10 @@ export const E = () => {
   if (p === 'equilibrado') return { ...c, ...PERF_OVR.equilibrado, blur: Math.min(c.blur, 8) };
   return { ...c, ...PERF_OVR[p] };
 };
-export function setPerf(p) {
+// auto = lo cambió Petalwave (batería baja, adaptarse al equipo); si no, lo eligió la persona y se respeta
+export function setPerf(p, auto = false) {
   if (!PERF[p]) return;
+  if (!auto) P.set('perfPicked', true);
   P.set('perf', p);
   applyCustom();
   bus.emit('perf', p);

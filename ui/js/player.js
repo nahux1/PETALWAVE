@@ -4,6 +4,7 @@ import { onListen, smartOrder, adaptQueue } from './taste.js';
 import { engine } from './audio.js';
 import { D, T, trackLabel } from './data.js';
 import { themeForTrack } from './theme.js';
+import { lowHw } from './hw.js';
 
 export const S = { queue: [], qi: -1, history: [], repeat: 'off', shuffle: false, orig: null };
 export const current = () => T(S.queue[S.qi]);
@@ -132,7 +133,7 @@ export function warmSong(yt) {
   fetch(`/stream/${yt}?prefetch=1`).catch(() => {}).finally(() => { warmBusy--; });
 }
 document.addEventListener('pointerover', (e) => {
-  const el = e.target.closest && e.target.closest('[data-warm]'); if (!el) return;
+  const el = e.target.closest && e.target.closest('[data-warm]'); if (!el || lowHw()) return;   // equipo liviano: solo al tocar, no al pasar el mouse
   clearTimeout(warmT); warmT = setTimeout(() => warmSong(el.dataset.warm), e.pointerType === 'mouse' ? 300 : 0);
 });
 document.addEventListener('pointerout', (e) => { if (e.target.closest && e.target.closest('[data-warm]')) clearTimeout(warmT); });
