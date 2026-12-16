@@ -18,6 +18,7 @@ import { MODES, setMode } from './viz.js';
 import { D } from './data.js';
 import { MONTHS } from './cumple.js';
 import { galleryHtml } from './themecode.js';
+import { avatarHtml, myAvatar, myName as profName } from './profile.js';
 import { setDest } from './downloads.js';
 
 let server = null;
@@ -41,6 +42,9 @@ export async function renderSettings() {
   box.innerHTML = `<div class="cfg">
     <div class="cfgsec"><h3>🪄 interfaz ${tip('La interfaz cómoda esconde lo técnico (uso de CPU y memoria, visualizador, atajos con números, datos del archivo), agranda los botones y usa una letra más fácil de leer. Apagala para volver a la interfaz clásica, con todo a la vista. No se borra nada.')}</h3>
       <label class="cfrow"><span>interfaz cómoda<span class="m">más simple y con letras más grandes · apagala para volver a la clásica</span></span><input type="checkbox" data-p="easyUi" ${p.easyUi !== false ? 'checked' : ''}></label>
+    </div>
+    <div class="cfgsec" id="cfg-profile"><h3>👤 tu perfil ${tip('Tu foto y tu apodo o nombre. Los ven los demás en Juntos, en conectados (si aparecés con tu nombre) y en los regalos que mandás.')}</h3>
+      <div class="cfrow"><span class="profrow">${avatarHtml(profName() || '?', myAvatar(), 40)}<span><b>${esc(profName() || 'sin apodo')}</b><span class="m">${myAvatar() ? 'con foto de perfil' : 'sin foto de perfil'}</span></span></span><button class="cb" id="cProfile">editar</button></div>
     </div>
     <div class="cfgsec" id="cfg-bday"><h3>🎂 tu cumpleaños ${tip('Poné tu fecha y el día de tu cumple Petalwave te saluda con fuegos artificiales y te deja un regalo: un tema exclusivo y un mix con tus canciones del año. La semana anterior te avisa cuántos días faltan. Queda guardado solo en tus ajustes.')}</h3>
       <div class="cfrow"><span>día y mes<span class="m">${(() => { const b = p.bday; return b && b.d && b.m ? 'tu cumple: ' + b.d + ' de ' + MONTHS[b.m - 1] : 'para que Petalwave te salude ese día'; })()}</span></span><span><select id="cBdD"><option value="">día</option>${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${p.bday && p.bday.d === i + 1 ? 'selected' : ''}>${i + 1}</option>`).join('')}</select> <select id="cBdM"><option value="">mes</option>${MONTHS.map((m, i) => `<option value="${i + 1}" ${p.bday && p.bday.m === i + 1 ? 'selected' : ''}>${m}</option>`).join('')}</select></span></div>
@@ -257,6 +261,7 @@ export async function renderSettings() {
     if (off) off.onclick = () => { I.lastfmDisconnect(); toast('Last.fm desconectado'); renderSettings(); };
     if (info && I.pendingScrobbles() && I.lastfmUser()) info.textContent += ` · ${I.pendingScrobbles()} para mandar cuando haya internet`;
   });
+  const cpf = $('#cProfile'); if (cpf) cpf.onclick = () => import('./profile.js').then((m) => m.editProfile().then(() => { const y = $('#cfgBody').scrollTop; renderSettings().then(() => ($('#cfgBody').scrollTop = y)); }));
   // cumpleaños
   const bdSave = () => {
     const d = +$('#cBdD').value, m = +$('#cBdM').value, name = $('#cBdName').value.trim().slice(0, 24);
