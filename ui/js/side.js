@@ -158,7 +158,7 @@ function lyricsHtml() {
   if (lyr.none) return empty('sin letra',
     lyr.ytm && lyr.ytId ? 'YouTube Music no tiene letra para esta versión' : 'no se encontró letra para esta canción',
     lyr.online ? 'se buscó en YouTube Music y LRCLIB' : 'activá LRCLIB en ajustes → letras para buscar en más lugares');
-  const tr = lyr.tr, tools = `<div class="lyr-tools"><button class="cb sm" data-lt="tr">${tr ? 'ocultar traducción' : '🌐 traducir'}</button></div>`;
+  const tr = lyr.tr, tools = `<div class="lyr-tools"><button class="cb sm" data-lt="tr">${tr ? 'ocultar traducción' : '🌐 traducir'}</button>${voiceBtn()}</div>`;
   if (lyr.lines && lyr.lines.length) return tools + lyr.lines.map((l, i) => `<div class="ln" data-l="${i}" data-t="${l.t}">${l.text.split(' ').map((w) => `<span class="lw">${esc(w)}</span>`).join(' ')}${tr && tr[i] && tr[i] !== l.text ? `<div class="tr">${esc(tr[i])}</div>` : ''}</div>`).join('') + `<div class="src">fuente: ${esc(lyr.source)}${tr ? ' · traducción: MyMemory' : ''}</div>`;
   return tools + `<pre>${esc(lyr.plain || '')}</pre>${tr ? `<pre class="tr">${esc(tr.join('\n'))}</pre>` : ''}<div class="src">fuente: ${esc(lyr.source)} · sin marcas de tiempo</div>`;
 }
@@ -170,6 +170,21 @@ function paintLyrics() {
   }
   syncLyrics(engine.time);
 }
+// 🎤 karaoke: con voz → sin voz → voz bajita (para cantar acompañado) → con voz. Dura hasta cerrar Petalwave.
+const VOICE = [[0, '🎤 sacar la voz'], [1, '🎤 sin voz'], [0.75, '🎤 voz bajita']];
+function voiceBtn() {
+  if (!engine.setVoiceCut) return '';
+  const i = Math.max(0, VOICE.findIndex((v) => v[0] === (engine.voiceCut || 0)));
+  return `<button class="cb sm${i ? ' on' : ''}" data-lt="voz" title="karaoke: saca la voz de la canción (funciona con la mayoría de las canciones en estéreo)">${VOICE[i][1]}</button>`;
+}
+function cycleVoice() {
+  const i = Math.max(0, VOICE.findIndex((v) => v[0] === (engine.voiceCut || 0)));
+  const n = VOICE[(i + 1) % VOICE.length];
+  engine.setVoiceCut(n[0]);
+  if (n[0] === 1) toast('🎤 modo karaoke', { sub: 'se saca la voz que está al medio · con algunas canciones queda un eco', ms: 2600 });
+  paintLyrics();
+}
+
 // traducir la letra (MyMemory: gratis, ~5000 letras por día sin cuenta). Cada traducción se guarda y no se vuelve a pedir.
 const TR_KEY = 'pw-lyr-tr';
 async function toggleTranslation() {
@@ -227,6 +242,7 @@ export function initSide() {
   $('#sideTabs .tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-side]'); if (b) setSideTab(b.dataset.side); });
   for (const id of ['#sbLyrics', '#fLyrics']) $(id).addEventListener('click', (e) => {
     if (e.target.closest('[data-lt="tr"]')) return toggleTranslation();
+    if (e.target.closest('[data-lt="voz"]')) return cycleVoice();
     const l = e.target.closest('[data-t]'); if (l) engine.seek(+l.dataset.t);
   });
   bus.on('queue', () => { renderQueue(); renderHist(); });

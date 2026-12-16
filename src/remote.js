@@ -106,6 +106,20 @@ class Remote {
     if (req.method === 'GET' && P === '/l/hello') return json(200, { app: 'petalwave', name: os.hostname(), tracks: L.library().length });
     if (req.method === 'GET' && P === '/l/library') return json(200, { items: L.library() });
     if (req.method === 'GET' && P === '/l/playlists') return json(200, { items: L.playlists() });
+    // pasar la música: el celular pide qué suena acá (para seguir allá) o manda lo suyo (para seguir acá)
+    if (req.method === 'GET' && P === '/l/now') return json(200, { state: this.state, at: this.stateAt, now: Date.now() });
+    if (req.method === 'POST' && P === '/l/now') {
+      let body = '';
+      for await (const c of req) { body += c; if (body.length > 2e5) return json(413, {}); }
+      let b = {};
+      try { b = JSON.parse(body) || {}; } catch {}
+      if (b.cmd === 'pause') { this.broadcast('remote', { cmd: 'pause' }); return json(200, { ok: true }); }
+      const h = b.handoff, s = (x, n) => String(x == null ? '' : x).slice(0, n);
+      if (!h || !Array.isArray(h.tracks) || !h.tracks.length || h.tracks.length > 100) return json(400, { error: 'pedido no válido' });
+      const tracks = h.tracks.map((t) => ({ id: /^[0-9a-f]{16}$/.test(t && t.id) ? t.id : '', title: s(t && t.title, 200), artist: s(t && t.artist, 200), dur: Math.max(0, +(t && t.dur) || 0), yt: /^[\w-]{11}$/.test(t && t.yt) ? t.yt : '' }));
+      this.broadcast('handoff', { tracks, index: Math.max(0, Math.min(tracks.length - 1, +h.index || 0)), pos: Math.max(0, +h.pos || 0), playing: h.playing !== false, from: s(this.lastPhone && this.lastPhone.name, 40) });
+      return json(200, { ok: true });
+    }
     if (req.method === 'POST' && P === '/l/playlists') {
       let body = '';
       for await (const c of req) { body += c; if (body.length > 4e6) return json(413, {}); }

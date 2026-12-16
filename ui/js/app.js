@@ -434,7 +434,7 @@ async function boot() {
   applyPrefsClasses();
   if (P.get('easyUi') === undefined && !P.get('easyUiSeen')) setTimeout(() => {   // una sola vez: avisar que hay interfaz nueva y cómo volver
     P.set('easyUiSeen', true);
-    toast('🪄 interfaz nueva, más simple', { sub: 'si preferís la de antes: ajustes → interfaz → apagá "interfaz cómoda"', ms: 7000 });
+    toast('✨ interfaz nueva, más simple', { sub: 'si preferís la de antes: ajustes → interfaz → apagá "interfaz cómoda"', ms: 7000 });
   }, 2500);
   applyTheme();
   applyCustom();

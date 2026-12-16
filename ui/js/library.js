@@ -47,7 +47,7 @@ import { recognizedHistory } from './recognize.js';
 import { renderMap, mapLeave } from './musicmap.js';
 import { openTikTok } from './tiktok.js';
 import { editPlaylist } from './pledit.js';
-import { PC, pcName, isPcLinked, syncNow as pcSync, downloadFromPc } from './link.js';
+import { PC, pcName, isPcLinked, syncNow as pcSync, downloadFromPc, bringFromPc, sendToPc } from './link.js';
 import { recordNav } from './adapt.js';
 import { renderCast, castMenu, castLeave } from './cast.js';
 import { findDupes, bestOf, whyBest, onlineTwins } from './tidy.js';
@@ -230,7 +230,7 @@ function headerHtml(list) {
     case 'pc': {
       const st = PC.status || {}, miss = list.filter((t) => !t.here).length;
       const kind = st.online === false ? 'tu PC · no está en esta WiFi ahora: prendela con Petalwave abierto' : 'tu PC · suenan por la WiFi, sin copiarlas';
-      return big('💻 ' + pcName(), null, kind, `<button class="cb" data-h="pcsync">${icon('sync')} juntar playlists y ♥</button>${miss ? `<button class="cb" data-h="pcdl">${icon('dl')} bajar al celular (${miss})</button>` : ''}`);
+      return big('💻 ' + pcName(), null, kind, `<button class="cb" data-h="pcbring" title="seguí en el celular con lo que suena en la PC">📲 traer lo que suena</button><button class="cb" data-h="pcsend" title="lo que suena acá sigue en la PC">💻 seguir en la PC</button><button class="cb" data-h="pcsync">${icon('sync')} juntar playlists y ♥</button>${miss ? `<button class="cb" data-h="pcdl">${icon('dl')} bajar al celular (${miss})</button>` : ''}`);
     }
     case 'pl': { const p = D.playlists.find((x) => x.id === view.key) || (view.key === 'liked' ? { id: 'liked', name: 'Me gusta', tracks: [] } : null);
       const shareBtn = `<button class="cb" data-h="sharepl" title="código QR para pasarla a otro Petalwave">${icon('qr')} compartir</button><button class="cb" data-h="giftpl" title="regalarla con un mensaje, dedicarla o guardarla en una cápsula del tiempo">${icon('gift')} regalar</button>`;
@@ -328,6 +328,8 @@ function bindHeader(head, list) {
     if (a === 'ytmsync') { await loadYtmList(view.key, true); toast('lista sincronizada con YouTube Music ⟳', { ms: 1500 }); }
     if (a === 'offsave') saveOffline(ids.map(T));
     if (a === 'pcsync') { await pcSync(); render(); return; }
+    if (a === 'pcbring') return bringFromPc();
+    if (a === 'pcsend') return sendToPc();
     if (a === 'pcdl') return downloadFromPc(ids.map(T));
     if (a === 'offkeep') {
       const key = (view.type === 'ytm' ? 'ytm:' : 'pl:') + view.key;

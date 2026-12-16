@@ -343,7 +343,7 @@ export function nope(t) {
 // cada momento tiene su propio perfil (lo que escuchás a esa hora) mezclado con el general
 export const SLOTS = {
   madrugada: { name: 'de madrugada', icon: '☾', from: 0, to: 6, mood: 'relajarte' },
-  manana: { name: 'de la mañana', icon: '☀', from: 6, to: 12, mood: 'concentrarte' },
+  manana: { name: 'de la mañana', icon: '☀️', from: 6, to: 12, mood: 'concentrarte' },
   tarde: { name: 'de la tarde', icon: '◐', from: 12, to: 19, mood: 'entrenar' },
   noche: { name: 'de la noche', icon: '☾', from: 19, to: 24, mood: 'relajarte' },
 };

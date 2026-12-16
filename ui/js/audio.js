@@ -30,6 +30,43 @@ class Engine {
     this.smart = true;       // saltar silencios al principio y al final
   }
 
+  // 🎤 karaoke: saca la voz. La voz casi siempre está grabada al medio (igual en los dos canales): se deja solo la
+  // diferencia entre izquierda y derecha y se le suman los graves del medio (bajo y bombo) para que no quede flaca.
+  // a = 0 normal · 0.75 voz bajita · 1 sin voz. Con música en mono no hay nada que separar.
+  setVoiceCut(a) {
+    a = Math.max(0, Math.min(1, +a || 0));
+    this.voiceCut = a;
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    if (!this.kar) {
+      const mono = (g = 1) => { const n = ctx.createGain(); n.gain.value = g; n.channelCount = 1; n.channelCountMode = 'explicit'; n.channelInterpretation = 'speakers'; return n; };
+      // la diferencia va igual a los dos lados (no en contrafase): así también se escucha en un parlante mono de celular
+      const sp = ctx.createChannelSplitter(2), l = mono(0.5), r = mono(-0.5), side = mono();
+      sp.connect(l, 0); sp.connect(r, 1); l.connect(side); r.connect(side);
+      const mid = mono(0.75), lp1 = ctx.createBiquadFilter(), lp2 = ctx.createBiquadFilter();
+      lp1.type = lp2.type = 'lowpass'; lp1.frequency.value = lp2.frequency.value = 160;
+      mid.connect(lp1); lp1.connect(lp2);
+      const wet = ctx.createGain(), dry = ctx.createGain();
+      side.connect(wet); lp2.connect(wet);
+      this.kar = { sp, mid, wet, dry, on: false };
+    }
+    const k = this.kar, t = ctx.currentTime;
+    if (a > 0 && !k.on) {
+      // entre el preamp y los graves (los efectos en vivo de sfx.js usan el tramo de antes: mezcla → preamp)
+      this.pre.disconnect(this.bass);
+      this.pre.connect(k.dry); this.pre.connect(k.sp); this.pre.connect(k.mid);
+      k.dry.connect(this.bass); k.wet.connect(this.bass);
+      k.on = true;
+    } else if (!a && k.on) {
+      this.pre.connect(this.bass);
+      for (const n of [k.dry, k.sp, k.mid]) this.pre.disconnect(n);
+      k.dry.disconnect(); k.wet.disconnect();
+      k.on = false;
+      return;
+    }
+    if (a) { k.dry.gain.setTargetAtTime(1 - a, t, 0.05); k.wet.gain.setTargetAtTime(a * 1.3, t, 0.05); }   // 1.3: lo que queda suena más bajo
+  }
+
   init(videoEl) {
     if (this.ctx) return;
     const ctx = this.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback' });
@@ -56,6 +93,7 @@ class Engine {
     this.analyser.connect(this.master); this.master.connect(this.limiter); this.limiter.connect(ctx.destination);
     this.analyser.connect(this.split); this.split.connect(this.aL, 0); this.split.connect(this.aR, 1);
     this.setNorm(false);
+    if (this.voiceCut) this.setVoiceCut(this.voiceCut);
 
     const mk = (el) => {
       el.crossOrigin = 'anonymous'; el.preload = 'auto';
