@@ -49,12 +49,27 @@ function get(url, { json = false, file = null } = {}, hops = 0) {
     req.on('error', bad);
   });
 }
+// última versión de un repo sin usar la API (que sin sesión tiene un límite de 60 pedidos por hora):
+// github.com/<repo>/releases/latest redirige a .../releases/tag/<versión>
+// (si el repo se mudó, GitHub redirige primero al nombre nuevo: se sigue)
+function latestTag(repo, url = `https://github.com/${repo}/releases/latest`, hops = 0) {
+  return new Promise((ok, bad) => {
+    https.get(url, { headers: { 'User-Agent': 'petalwave-build' } }, (res) => {
+      res.resume();
+      const loc = res.headers.location ? new URL(res.headers.location, url).href : '';
+      const m = /\/releases\/tag\/([^/?#]+)/.exec(loc);
+      if (m) return ok(decodeURIComponent(m[1]));
+      if ([301, 302, 307, 308].includes(res.statusCode) && loc && hops < 5) return ok(latestTag(repo, loc, hops + 1));
+      bad(new Error('no pude ver la última versión de ' + repo + ' (HTTP ' + res.statusCode + ')'));
+    }).on('error', bad);
+  });
+}
 const sha256 = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
 const sumFor = (text, name) => { const l = text.split(/\r?\n/).map((x) => x.trim().split(/\s+/)).find((p) => p[1] && p[1].replace(/^\*/, '').replace(/^\.\//, '') === name); return l ? l[0].toLowerCase() : null; };
 
 (async () => {
   // yt-dlp (programa único para Linux, trae su propio Python)
-  const yt = await get('https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest', { json: true });
+  const yt = { tag_name: await latestTag('yt-dlp/yt-dlp') };
   const ytBase = `https://github.com/yt-dlp/yt-dlp/releases/download/${yt.tag_name}/`;
   const ytSum = sumFor(await get(ytBase + 'SHA2-256SUMS'), 'yt-dlp_linux');
   const ytFile = path.join(CACHE, 'yt-dlp_linux-' + yt.tag_name);
@@ -65,11 +80,13 @@ const sumFor = (text, name) => { const l = text.split(/\r?\n/).map((x) => x.trim
   console.log('yt-dlp', yt.tag_name);
 
   // ffmpeg + ffprobe estáticos (builds de BtbN, la versión estable más nueva, GPL)
-  const ff = await get('https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/latest', { json: true });
-  const asset = (ff.assets || []).map((a) => a.name).filter((n) => /^ffmpeg-n\d+(\.\d+)*-latest-linux64-gpl-\d+\.\d+\.tar\.xz$/.test(n)).sort().pop();
+  // la lista de archivos sale del propio checksums.sha256 de la versión (sin API)
+  const ff = { tag_name: await latestTag('BtbN/FFmpeg-Builds') };
+  const ffSums = await get(`https://github.com/BtbN/FFmpeg-Builds/releases/download/${ff.tag_name}/checksums.sha256`);
+  const asset = ffSums.split(/\r?\n/).map((l) => (l.trim().split(/\s+/)[1] || '').replace(/^\*/, '').replace(/^\.\//, '')).filter((n) => /^ffmpeg-n\d+(\.\d+)*-latest-linux64-gpl-\d+\.\d+\.tar\.xz$/.test(n)).sort().pop();
   if (!asset) throw new Error('no encontré ffmpeg para linux64 en BtbN');
   const ffBase = `https://github.com/BtbN/FFmpeg-Builds/releases/download/${ff.tag_name}/`;
-  const ffSum = sumFor(await get(ffBase + 'checksums.sha256'), asset);
+  const ffSum = sumFor(ffSums, asset);
   const ffFile = path.join(CACHE, asset);
   if (!fs.existsSync(ffFile) || sha256(ffFile) !== ffSum) await get(ffBase + asset, { file: ffFile });
   if (!ffSum || sha256(ffFile) !== ffSum) throw new Error('ffmpeg no coincide con su SHA-256');
