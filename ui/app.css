@@ -1579,7 +1579,7 @@ body.pkaraoke #sbLyrics{font-size:1.35em;line-height:1.6}
 .xcard.love .hc-i{color:#ff6b8b}
 .xcard.gift{background:color-mix(in srgb,#ffd166 12%,var(--panel))}
 .hfr{display:flex;flex-direction:column;gap:4px}
-.hfrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--bd);border-radius:10px;background:none;color:var(--fg);font:inherit;text-align:left;cursor:pointer}
+.hfrow{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--bd);border-radius:10px;background:none;color:var(--fg);font:inherit;text-align:left;cursor:pointer}
 .hfrow:hover{border-color:var(--ac)}
 .hfrow .m{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hfrow em{font-style:normal;color:var(--ac2);font-size:12px}
@@ -1660,3 +1660,21 @@ body.noanim .ghearts{display:none}
 #party .pbvs .cb{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;white-space:normal;min-height:56px}
 #party .pbvs .cb.on{background:var(--ac);border-color:var(--ac);color:var(--ink)}
 #party .pbvs .cb.on .m{color:var(--ink)}
+
+/* perfil: foto y apodo */
+.pav{display:inline-block;border-radius:50%;object-fit:cover;flex:0 0 auto;vertical-align:middle;margin-right:5px}
+.pav.ini{display:inline-grid;place-items:center;color:#111;font-weight:700;line-height:1}
+#tProfile{padding:0 4px}
+#tProfile .pav{margin:0;box-shadow:0 0 0 1.5px var(--bd-on)}
+.prof{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}
+.prof-av .pav{margin:0;box-shadow:0 0 0 3px var(--ac),0 10px 30px #0006}
+.prof-btns{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+.prof-name{display:flex;flex-direction:column;gap:4px;width:100%;max-width:280px;text-align:left;font-size:12.5px;color:var(--dim)}
+.prof-name .inp{width:100%}
+#party .pmem>span .pav{margin-right:2px}
+.lbrow .pav{margin-right:2px}
+.grow .pav,.gfrom .pav{margin-right:6px}
+.gfrom{display:flex;align-items:center;gap:8px;margin-bottom:8px;position:relative}
+.gfrom b{font-size:15px}
+.profrow{display:flex;align-items:center;gap:10px}
+.profrow > span{display:flex;flex-direction:column}

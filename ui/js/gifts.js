@@ -12,6 +12,7 @@
 import { $, P, bus, toast, modal, esc, local } from './core.js';
 import { T, D, remoteTrack, plOp } from './data.js';
 import { addCard, card, paintCards } from './homecards.js';
+import { okAv, myMini, avatarHtml } from './profile.js';
 
 const NTFY = 'https://ntfy.sh/';
 const KEY = 'pw-gift-keys';
@@ -59,7 +60,10 @@ async function unseal(s) {
 }
 async function post(toPk, obj) {
   if (!okPk(toPk)) throw new Error('falta la clave de esa persona');
-  const body = await seal(toPk, { ...obj, from: myName(), fromPk: await myPk(), at: Date.now() });
+  const base = { ...obj, from: myName(), fromPk: await myPk(), at: Date.now() };
+  // con la foto de perfil si entra (ntfy.sh acepta ~4 KB por mensaje); si no, sin foto
+  let body = await seal(toPk, myMini() ? { ...base, av: myMini() } : base);
+  if (body.length > 3900) body = await seal(toPk, base);
   if (body.length > 3900) throw new Error('es demasiado largo para mandarlo directo: usá el código');
   const r = await fetch(NTFY + (await inbox(toPk)), { method: 'POST', body, headers: { Cache: 'yes', Firewall: 'no' } });
   if (!r.ok) throw new Error('no se pudo mandar (¿hay internet?)');
@@ -72,7 +76,7 @@ const unpack = (songs) => (Array.isArray(songs) ? songs : []).filter((s) => s &&
   .map((s) => (T('yt_' + s.v) || remoteTrack({ videoId: s.v, title: String(s.ti || 'canción').slice(0, 80), artists: s.a ? [String(s.a).slice(0, 60)] : [] })).id);
 const clean = (g) => ({
   id: String(g.id || '').slice(0, 24), kind: ['song', 'love', 'capsule'].includes(g.kind) ? g.kind : 'song',
-  from: String(g.from || 'alguien').slice(0, 24), fromPk: okPk(g.fromPk) ? g.fromPk : '', songs: (Array.isArray(g.songs) ? g.songs : []).slice(0, 25),
+  from: String(g.from || 'alguien').slice(0, 24), fromPk: okPk(g.fromPk) ? g.fromPk : '', av: okAv(g.av, 2600) ? g.av : '', songs: (Array.isArray(g.songs) ? g.songs : []).slice(0, 25),
   title: String(g.title || '').slice(0, 60), msg: String(g.msg || '').slice(0, 800), open: +g.open || 0, at: +g.at || Date.now(),
 });
 
@@ -272,7 +276,7 @@ export async function sendGift({ ids = [], kind = 'song', to = '', title = '' } 
   catch (e) { toast(e.message, { kind: 'err', sub: 'podés mandarlo con un código', action: { label: 'código', fn: () => showCode(g) } }); }
 }
 async function showCode(g) {
-  const code = 'PWG1.' + b64u(enc(JSON.stringify({ ...clean({ ...g, from: myName(), at: Date.now() }), fromPk: await myPk() })));
+  const code = 'PWG1.' + b64u(enc(JSON.stringify({ ...clean({ ...g, from: myName(), av: myMini(), at: Date.now() }), fromPk: await myPk() })));
   await modal({
     title: g.kind === 'love' ? '💌 tu dedicatoria' : g.kind === 'capsule' ? '⏳ tu cápsula' : '🎁 tu regalo',
     html: `<p>Copiá el código y mandáselo. En su Petalwave: <b>Inicio → 🎁 regalos → abrir un código</b>.</p><textarea class="qrcode-txt" readonly rows="4">${esc(code)}</textarea><p class="m">Cualquiera que tenga este código lo puede abrir: mandáselo solo a esa persona.</p>`,
@@ -299,6 +303,7 @@ export async function openGift(id) {
     title: love ? '💌 una carta de ' + g.from : g.kind === 'capsule' ? '⏳ la cápsula de ' + g.from + ' se abrió' : '🎁 un regalo de ' + g.from,
     html: `<div class="gopen ${love ? 'love' : ''} ${special ? 'valentin' : ''}">${love ? '<div class="ghearts" aria-hidden="true">' + Array.from({ length: special ? 18 : 10 }, (_, i) => `<i style="left:${(i * 53) % 100}%;animation-delay:${(i * 0.37) % 3}s">♥</i>`).join('') + '</div>' : ''}
       ${special ? '<div class="gval">feliz San Valentín</div>' : ''}
+      <div class="gfrom">${avatarHtml(g.from, g.av, 40)}<b>${esc(g.from)}</b></div>
       ${g.msg ? `<p class="gmsg">${esc(g.msg)}</p>` : ''}
       <div class="gsongs">${g.songs.map((s) => `<div><b>${esc(s.ti)}</b><span class="m">${esc(s.a)}</span></div>`).join('')}</div>
       <div class="m">${g.title ? '«' + esc(g.title) + '» · ' : ''}${new Date(g.at).toLocaleDateString()}</div></div>`,
@@ -322,7 +327,7 @@ async function openCodeDialog() {
 // ---------- la ventana de regalos ----------
 export async function openGifts() {
   const list = gifts(), c = couple();
-  const row = (g) => `<button type="button" class="grow${g.read ? '' : ' new'}" data-g="${esc(g.id)}"><span>${g.kind === 'love' ? '💌' : g.kind === 'capsule' ? (locked(g) ? '🔒' : '⏳') : '🎁'}</span><span><b>${esc(g.from)}</b><span class="m">${locked(g) ? 'se abre el ' + new Date(g.open).toLocaleDateString() : esc(g.songs.length > 1 ? g.songs.length + ' canciones' : (g.songs[0] || {}).ti || '')}</span></span>${g.read ? '' : '<em>nuevo</em>'}</button>`;
+  const row = (g) => `<button type="button" class="grow${g.read ? '' : ' new'}" data-g="${esc(g.id)}"><span>${g.kind === 'love' ? '💌' : g.kind === 'capsule' ? (locked(g) ? '🔒' : '⏳') : '🎁'}</span><span>${avatarHtml(g.from, g.av, 20)}<b>${esc(g.from)}</b><span class="m">${locked(g) ? 'se abre el ' + new Date(g.open).toLocaleDateString() : esc(g.songs.length > 1 ? g.songs.length + ' canciones' : (g.songs[0] || {}).ti || '')}</span></span>${g.read ? '' : '<em>nuevo</em>'}</button>`;
   await modal({
     title: '🎁 regalos y dedicatorias',
     html: `<div class="gacts"><button class="go" data-ga="send">🎁 regalar la que suena</button><button class="cb" data-ga="love">💌 dedicar</button><button class="cb" data-ga="caps">⏳ cápsula</button><button class="cb" data-ga="code">abrir un código</button><button class="cb" data-ga="couple">💞 ${c ? esc(c.name) : 'pareja'}</button></div>
