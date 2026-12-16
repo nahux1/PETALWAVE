@@ -54,11 +54,21 @@ las de `CLAUDE.md` (el asistente de Nahux1, Claude); si se cambian, se cambian e
 - **Multiplataforma:** lo que se toca en `ui/` corre en Windows (WebView2), Android (WebView y
   motor nativo) y Linux (Electron). Un cambio para una plataforma no puede romper las otras.
 
-### Pruebas
-- Proporcionales al alcance: siempre `node tools/tests/run.js`; para cambios visuales, revisar
-  en tamaño celular y de compu; para cambios en Android o Windows, probar en el equipo real antes
-  de pedir que se publique.
-- Decir con claridad **qué se probó y qué no**.
+### Pruebas (proporcionales al alcance)
+No se exige una prueba completa ni un benchmark en cada cambio: se prueba lo que el cambio puede
+romper.
+- **Textos, documentación o comentarios:** releer; no hace falta correr nada.
+- **Cambio acotado en un módulo:** `node tools/tests/run.js` y probar a mano la función tocada.
+- **Cambio visual:** revisar en el tamaño afectado (celular, ventana mediana o compu) y, si toca
+  algo compartido, en los otros también.
+- **Plataforma, actualizador, instalador o empaquetado:** probar en un entorno controlado y
+  aislado (copia aparte, perfil nuevo, sin tocar la instalación ni los datos del usuario) y, antes
+  de publicar, en el equipo real de esa plataforma.
+- **Mediciones de rendimiento y benchmarks intensivos:** solo cuando la tarea es de rendimiento
+  o hay una sospecha concreta; cortos, en copias aisladas y frenando si el equipo se satura.
+- **Errores urgentes en producción:** se informan primero; la corrección se acuerda entre los dos
+  antes de publicarla.
+- Siempre se dice con claridad **qué se probó y qué no**.
 
 ### Operaciones remotas y publicaciones
 - Subir a GitHub, abrir o fusionar pull requests y tocar la configuración del repositorio
