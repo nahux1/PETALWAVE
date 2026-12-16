@@ -22,6 +22,8 @@ export async function loadExplore(force) {
   const key = 'pw-explore-' + c;
   const cached = local.get(key, null);
   if (cached && !force && Date.now() - cached.at < 6 * 3600e3) { data = cached; return data; }
+  // modo sin internet (o sin conexión): lo último guardado, aunque sea viejo, sin pedir nada afuera
+  if (!force && (await import('./offline.js')).isOffline()) { data = cached || { offline: true, trending: [], artists: [], cats: {} }; return data; }
   loading = true;
   try { data = { ...(await api.get('/api/ytm/explore?country=' + c)), at: Date.now() }; local.set(key, data); }
   catch (e) { data = { error: e.message, trending: [], artists: [], cats: {} }; }
@@ -100,6 +102,7 @@ async function openMood(params, title, keep) {
   const el = $('#xMood'); if (!el) return;
   el.innerHTML = `<section class="hsec"><div class="hsec-h"><h3>${esc(title)}</h3></div><div class="empty">buscando playlists…</div></section>`;
   if (!keep) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if ((await import('./offline.js')).isOffline()) { el.innerHTML = '<div class="m">✈ sin internet: las playlists por ánimo vuelven cuando haya conexión</div>'; return; }
   try {
     const r = await api.get(`/api/ytm/mood?country=${country()}&params=${encodeURIComponent(params)}`);
     el.innerHTML = `<section class="hsec"><div class="hsec-h"><h3>${esc(title)}</h3><button class="cb sm" data-xclose>✕</button></div><div class="home-row">${(r.playlists || []).map((p) => card('pl:' + p.playlistId, p.thumb, p.title, p.sub)).join('') || '<div class="m">no hay playlists</div>'}</div></section>`;
@@ -107,6 +110,7 @@ async function openMood(params, title, keep) {
 }
 
 async function playArtist(name) {
+  if ((await import('./offline.js')).isOffline()) return toast('✈ sin internet', { sub: 'esto vuelve cuando haya conexión', kind: 'warn' });
   try {
     const r = await api.get('/api/ytm/search?filter=songs&q=' + encodeURIComponent(name));
     const ids = (r.items || []).filter((x) => x.videoId && !x.isVideo).map((x) => (T('yt_' + x.videoId) || remoteTrack(x)).id);

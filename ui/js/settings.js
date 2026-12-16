@@ -374,7 +374,7 @@ export async function renderSettings() {
     const names = { node: 'Node.js', msedge: 'WebView2', petalwave: 'ventana' };
     const parts = (s.appMemParts || []).map((p) => `${names[p.name.toLowerCase()] || p.name}: ${p.mb} MB`).join(' · ');
     const js = performance.memory ? ` · heap de JavaScript: ${Math.round(performance.memory.usedJSHeapSize / 1048576)} MB` : '';
-    m.textContent = `Petalwave completo: ${s.appMem} MB${s.appMemComplete ? '' : ' (medición parcial)'}${parts ? ' · ' + parts : ''} · RAM del sistema: ${s.ramUsed}/${s.ramTotal} MB (${s.ram}%)${js}`;
+    m.textContent = `Petalwave completo: ${s.appMem} MB${s.appMemComplete ? '' : ' (medición parcial' + (s.appMemNote ? ': ' + s.appMemNote : '') + ')'}${parts ? ' · ' + parts : ''} · RAM del sistema: ${s.ramUsed}/${s.ramTotal} MB (${s.ram}%)${js}`;
   };
   if (box._offSys) box._offSys();
   box._offSys = bus.on('sys', paintMem);

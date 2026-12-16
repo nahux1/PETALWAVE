@@ -203,7 +203,7 @@ function refreshAppMemory() {
     if (err) {
       console.warn('no se pudo medir la memoria de todos los procesos de Petalwave:', err.message);
       const mb = nodeMem();
-      appMemory = { appMem: mb, appMemComplete: false, appMemParts: [{ name: 'Node.js', mb }] };
+      appMemory = { appMem: mb, appMemComplete: false, appMemParts: [{ name: 'Node.js', mb }], appMemNote: 'no se pudo consultar los procesos (' + String(err.message || '').slice(0, 80) + ')' };
       return;
     }
     try {
@@ -211,7 +211,10 @@ function refreshAppMemory() {
       const grouped = new Map();
       for (const row of [].concat(rows || [])) grouped.set(row.name, (grouped.get(row.name) || 0) + (+row.mb || 0));
       const parts = [...grouped].map(([name, mb]) => ({ name, mb: Math.round(mb * 10) / 10 }));
-      appMemory = { appMem: Math.round(parts.reduce((sum, p) => sum + p.mb, 0) * 10) / 10, appMemComplete: true, appMemParts: parts };
+      // ¿quedó adentro la ventana? (petalwave.exe con su WebView2). Si Node se abrió aparte (pruebas, navegador),
+      // la ventana no es "hija" y la cifra sería solo la de Node: se marca como parcial y se dice por qué
+      const hasWindow = parts.some((p) => /^(petalwave|msedgewebview2)$/i.test(p.name));
+      appMemory = { appMem: Math.round(parts.reduce((sum, p) => sum + p.mb, 0) * 10) / 10, appMemComplete: hasWindow, appMemParts: parts, appMemNote: hasWindow ? '' : 'la ventana no está en el árbol de procesos de Node: solo se mide el servidor' };
     } catch (e) {
       console.warn('no se pudo interpretar el uso de memoria de Petalwave:', e.message);
       const mb = nodeMem();
@@ -225,7 +228,7 @@ function sysStats() {
   return {
     cpu: dt > 0 ? Math.round(100 * (1 - di / dt)) : 0, ram: Math.round(100 * (1 - os.freemem() / os.totalmem())),
     ramUsed: Math.round((os.totalmem() - os.freemem()) / 1048576), ramTotal: Math.round(os.totalmem() / 1048576),
-    host: os.hostname(), appMem: appMemory.appMem, appMemComplete: appMemory.appMemComplete, appMemParts: appMemory.appMemParts,
+    host: os.hostname(), appMem: appMemory.appMem, appMemComplete: appMemory.appMemComplete, appMemParts: appMemory.appMemParts, appMemNote: appMemory.appMemNote || '',
   };
 }
 
