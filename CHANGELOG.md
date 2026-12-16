@@ -1,5 +1,12 @@
 # petalwave — registro de cambios
 
+## 2.29.0 — perfiles: foto y apodo (Android 1.23.0)
+- **Perfil** (`ui/js/profile.js`): foto recortada y achicada en el equipo (`profilePhoto` 96 px ≤ 14 KB, `profileMini` 32 px ≤ 2,6 KB) y apodo (`partyName`). Botón `#tProfile` arriba, Inicio → mi perfil y ajustes → lo básico → tu perfil.
+- **Juntos** (`party.js`): `party.avatars`; el invitado manda `av` en `join`, el anfitrión reparte `{t:'av'}` y los reenvía al cambiar la foto o el apodo (`moveAv`). Fotos en integrantes y chat (`avatarHtml`, inicial si no hay).
+- **Conectados y regalos**: `av` chiquita en el latido del lobby y en los regalos (si entra en ~4 KB). Todo lo que llega se valida con `okAv`.
+- **Linux**: `desktop/prepare.js` arma el paquete sin la API de GitHub.
+- Android 1.23.0.
+
 ## 2.28.0 — interfaz cómoda, Juntos con juegos, regalos y dedicatorias (Android 1.22.0)
 - **Interfaz cómoda** (`body.easy`, `easyUi`, de fábrica) y **ajustes por categorías** (`ui/js/cfgnav.js`: lista al costado o tipo teléfono, buscador, íconos de línea propios).
 - **Juntos** (`ui/js/party.js`): botón salir, reacciones y emojis propios (`pwemoji.js`), «la puso», karaoke, fuegos, fondo sincronizado, adiviná la canción, estrellas, batalla (`/b`), playlist de la juntada, salas guardadas, salas abiertas por género con relevo del anfitrión, comentarios en el segundo (`tcomments.js`) y amigos ahora (lobby con `np` y `pk`).

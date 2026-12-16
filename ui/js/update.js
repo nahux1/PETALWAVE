@@ -111,6 +111,13 @@ async function install(box) {
 
 export function initUpdate() {
   $('#tUpd').onclick = openUpdate;
-  // buscar una vez al abrir (si el usuario no lo apagó), sin molestar si no hay internet
-  if (P.get('autoUpdate') !== false) setTimeout(() => checkUpdate(false, true), 8000);
+  // buscar al abrir (si el usuario no lo apagó), sin molestar si no hay internet. Y de nuevo cada 6 horas y al volver
+  // a la ventana después de un rato: antes se buscaba solo al abrir, y quien dejaba Petalwave abierto días no se
+  // enteraba de una versión nueva hasta reiniciar. El servidor guarda la respuesta 30 min (no gasta consultas de más).
+  if (P.get('autoUpdate') === false) return;
+  let at = 0;
+  const look = () => { at = Date.now(); checkUpdate(false, true); };
+  setTimeout(look, 8000);
+  setInterval(() => { if (!document.hidden) look(); }, 6 * 3600e3);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - at > 3600e3) look(); });
 }
