@@ -1,5 +1,14 @@
 # petalwave — registro de cambios
 
+## 2.28.0 — interfaz cómoda, Juntos con juegos, regalos y dedicatorias (Android 1.22.0)
+- **Interfaz cómoda** (`body.easy`, `easyUi`, de fábrica) y **ajustes por categorías** (`ui/js/cfgnav.js`: lista al costado o tipo teléfono, buscador, íconos de línea propios).
+- **Juntos** (`ui/js/party.js`): botón salir, reacciones y emojis propios (`pwemoji.js`), «la puso», karaoke, fuegos, fondo sincronizado, adiviná la canción, estrellas, batalla (`/b`), playlist de la juntada, salas guardadas, salas abiertas por género con relevo del anfitrión, comentarios en el segundo (`tcomments.js`) y amigos ahora (lobby con `np` y `pk`).
+- **Regalos, dedicatorias, cápsulas y pareja** (`gifts.js`): buzón cifrado ECDH P-256 + AES-GCM sobre ntfy.sh o código `PWG1.`; San Valentín y aniversario.
+- **Nuevos módulos:** `sfx.js` (slowed/reverb), `themecode.js` (temas `PWT1.` y galería), `memories.js`, `weather.js` (open-meteo, CSP en `server.js` y `server.py`), `ask.js`, `weekly.js`, `profilecard.js`, `fiestas.js`, `cumple.js`, `homecards.js`.
+- **Rendimiento** (con el informe de Carlos): fondo animado a 6 fps en pausa y quieto al minuto, visualizador sin leer audio si no se ve, `/api/sys` solo si se ve la cifra y PowerShell cada 30 s, medidor de RAM que avisa si es parcial, Explorar sin pedidos en modo sin internet, diccionario de idiomas solo en inglés/portugués, posición guardada cada 15 s.
+- **Arreglos:** barra de arriba en ventanas medianas, botones táctiles en el celular, tarjetas de Inicio con clase propia.
+- Android 1.22.0.
+
 ## 2.27.6 — fondo de la sala para todos y actualizador de Android más firme (Android 1.21.8)
 - **Fondo de la sala** (`ui/js/party.js`): el anfitrión lo comparte (`{t:'bg', k, data}`; al crear la sala, al cambiarlo y en la bienvenida). Una imagen propia se achica con `imgData` (≤ 230 KB; un GIF grande va quieto). El invitado ve el de la sala o el suyo (`partyBgMine`, ⚙ → fondo); se valida con `BGS`/`okImg`.
 - **Actualizador de Android** (`Updater.kt`): ocupado desde la descarga hasta que Android responde (3 min de tope), descarta sesiones viejas (`abandonSession` + `mySessions`) antes de crear otra, y `STATUS_FAILURE_ABORTED` → `upd:aborted`. Antes, tocar dos veces "actualizar ahora" hacía que Android cancelara la primera (`INSTALL_FAILED_ABORTED`).
