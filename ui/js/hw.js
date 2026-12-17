@@ -41,7 +41,8 @@ export function tierOf({ ram, cores, speed }) {
 
 async function detect() {
   let ram = 0;
-  try { const s = await api.get('/api/sys'); ram = (+s.ramTotal || 0) / 1024; } catch {}
+  // light=1: solo memoria y núcleos (en Windows, sin abrir PowerShell al arrancar)
+  try { const s = await api.get('/api/sys?light=1'); ram = (+s.ramTotal || 0) / 1024; } catch {}
   if (!ram && navigator.deviceMemory) ram = navigator.deviceMemory;
   const cores = navigator.hardwareConcurrency || 0;
   // tres pruebas cortas y se queda con la mejor (la primera suele salir baja mientras arranca la página)

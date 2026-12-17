@@ -1,6 +1,11 @@
 # petalwave — registro de cambios
 
-## 2.29.0 — perfiles: foto y apodo (Android 1.23.0)
+## 2.29.0 — perfiles, karaoke con puntaje, acordes, modo concentración y adaptación al equipo (Android 1.23.0)
+- **Adaptarse al equipo** (`ui/js/hw.js`): RAM (`/api/sys?light=1`, respeta el límite de cgroup en Linux), núcleos y una prueba de velocidad de ~40 ms → nivel liviano/intermedio/normal/completo; baja `perf` solo si no se eligió a mano (`perfAuto`, `perfPicked`). Electron con ≤ 3,2 GB usa `enable-low-end-device-mode`. Windows: `/api/sys?light=1` no abre PowerShell y en equipos modestos (≤ 4,5 GB o ≤ 2 núcleos) la memoria de los procesos se consulta cada 2 min en vez de 30 s.
+- **Discos sin cortes** (`audio.js` `gapCheck`/`preload`, `player.js` `albumNext`), **acordes** (`chords.js`), **modo concentración** (`focus.js`), **puntaje de karaoke** (`singscore.js`), **tu gusto en palabras** (`taste.js` `tasteWords`).
+- **Regalos con voz** (`gifts.js`: AES-GCM, adjunto en ntfy.sh), **adiviná la canción** con puntos por rapidez y pista.
+- **Pasar la música** entre celular y PC (`/l/now` en `src/remote.js`, `link.js`).
+- **Android** (`phone.js`, `PlayerService.kt`): letra en la pantalla de bloqueo, modo correr (pasos → ritmo), dar vuelta para pausar.
 - **Perfil** (`ui/js/profile.js`): foto recortada y achicada en el equipo (`profilePhoto` 96 px ≤ 14 KB, `profileMini` 32 px ≤ 2,6 KB) y apodo (`partyName`). Botón `#tProfile` arriba, Inicio → mi perfil y ajustes → lo básico → tu perfil.
 - **Juntos** (`party.js`): `party.avatars`; el invitado manda `av` en `join`, el anfitrión reparte `{t:'av'}` y los reenvía al cambiar la foto o el apodo (`moveAv`). Fotos en integrantes y chat (`avatarHtml`, inicial si no hay).
 - **Conectados y regalos**: `av` chiquita en el latido del lobby y en los regalos (si entra en ~4 KB). Todo lo que llega se valida con `okAv`.
