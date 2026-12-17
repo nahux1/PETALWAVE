@@ -14,7 +14,7 @@ function els() { return { wp: $('#wp'), fx: $('#bgfx'), shell: $('#shell'), flas
 
 function wanted() {
   const c = C();
-  if (!c.mfxOn || perf() === 'maximo' || document.hidden) return false;
+  if (!c.mfxOn || perf() === 'maximo' || document.hidden || document.body.classList.contains('app-bg')) return false;
   const b = document.body.classList;
   if (b.contains('mini') || b.contains('noanim')) return false;
   if (!(c.mfxShake || c.mfxZoom || c.mfxFlash || c.mfxVig)) return false;

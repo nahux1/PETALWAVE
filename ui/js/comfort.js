@@ -14,6 +14,18 @@ function autoTheme() {
   if (P.get('theme') !== want) setTheme(want);
 }
 
+// ---------- Android: la app pasó a segundo plano ----------
+// El WebView no se pausa (la música sigue), así que document.hidden queda en false y el video de fondo y los efectos
+// seguían trabajando sin que nadie los viera. MainActivity avisa con 'pw-visible' y acá se frenan.
+export let appHidden = false;
+document.addEventListener('pw-visible', (e) => {
+  appHidden = e.detail === false;
+  document.body.classList.toggle('app-bg', appHidden);
+  const vid = document.getElementById('wpVid');
+  if (appHidden) { if (vid) vid.pause(); }
+  else bus.emit('custom');   // vuelve el video de fondo y los efectos, según los ajustes
+});
+
 // ---------- ahorro de batería: con poca batería y sin cargar, modo máximo rendimiento ----------
 let saved = null;
 async function battery() {
@@ -26,10 +38,10 @@ async function battery() {
     else return;
   } catch { return; }
   if (level <= 0.2 && !charging && !saved && perf() !== 'maximo') {
-    saved = perf(); setPerf('maximo');
+    saved = perf(); setPerf('maximo', true);
     toast('batería baja: modo ahorro ⚡', { sub: 'sin efectos ni animaciones hasta que cargues', ms: 3500 });
   } else if (saved && (charging || level >= 0.3)) {
-    setPerf(saved); saved = null;
+    setPerf(saved, true); saved = null;
     toast('volvió el modo normal ✦', { ms: 2000 });
   }
 }

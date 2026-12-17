@@ -48,8 +48,8 @@ android {
         applicationId = "com.petalwave.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 37
-        versionName = "1.22.0"
+        versionCode = 38
+        versionName = "1.23.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     signingConfigs {

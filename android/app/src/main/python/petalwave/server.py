@@ -2871,6 +2871,13 @@ class H(BaseHTTPRequestHandler):
                     return self.send_json(200, link_sync())
                 if p == "/api/link/download" and M == "POST":
                     return self.send_json(200, link_download(self.body().get("ids")))
+                # pasar la música: qué suena en la PC (GET) o mandarle lo de acá / pausarla (POST)
+                if p == "/api/link/now":
+                    if not link_on():
+                        raise RuntimeError("el celular no está vinculado con una PC")
+                    if M == "POST":
+                        return self.send_json(200, link_req("/l/now", self.body() or {}, timeout=8))
+                    return self.send_json(200, link_req("/l/now", timeout=8))
                 if p == "/api/link/stop" and M == "POST":
                     _link_dl["stop"] = True
                     return self.send_json(200, {"ok": True})

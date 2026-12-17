@@ -105,7 +105,7 @@ export async function openMemories() {
   await modal({
     title: '📅 tus recuerdos musicales',
     html: `${tb ? `<h4>${esc(tb.label)} escuchabas</h4>${tb.songs.map((s) => row(s)).join('')}` : '<p class="m">todavía no hay historia suficiente: escuchá un tiempo y van apareciendo</p>'}
-      ${su ? `<h4>☀ la canción de tu ${esc(su.label)}</h4>${row(su.song)}` : ''}
+      ${su ? `<h4>☀️ la canción de tu ${esc(su.label)}</h4>${row(su.song)}` : ''}
       <h4>📝 tus recuerdos</h4>${list.length ? list.map((m) => row(m, ' · ' + new Date(m.at).toLocaleDateString() + (m.img ? ' · 📷' : ''))).join('') : '<p class="m">tocá con el botón derecho una canción → «📝 un recuerdo…» para guardar una nota o una foto</p>'}`,
     actions: [tb ? { label: '▶ escuchar ' + tb.label, fn: () => { import('./player.js').then((p) => p.playList(tb.songs.map((s) => s.id), 0)); } } : null, { label: 'cerrar', primary: true }].filter(Boolean),
     wide: true,

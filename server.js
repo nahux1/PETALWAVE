@@ -222,12 +222,20 @@ function refreshAppMemory() {
     }
   });
 }
+// memoria total: la del equipo o, si Petalwave corre con un límite (contenedor, systemd), ese límite
+function totalMem() {
+  let t = os.totalmem();
+  if (process.platform === 'linux') {
+    try { const v = fs.readFileSync('/sys/fs/cgroup' + (fs.readFileSync('/proc/self/cgroup', 'utf8').split('\n').find((l) => l.startsWith('0::')) || '0::/').slice(3).trim() + '/memory.max', 'utf8').trim(); if (/^\d+$/.test(v) && +v < t) t = +v; } catch {}
+  }
+  return t;
+}
 function sysStats() {
   const s = cpuSnap(), di = s.idle - lastCpu.idle, dt = s.total - lastCpu.total; lastCpu = s;
   refreshAppMemory();
   return {
     cpu: dt > 0 ? Math.round(100 * (1 - di / dt)) : 0, ram: Math.round(100 * (1 - os.freemem() / os.totalmem())),
-    ramUsed: Math.round((os.totalmem() - os.freemem()) / 1048576), ramTotal: Math.round(os.totalmem() / 1048576),
+    ramUsed: Math.round((os.totalmem() - os.freemem()) / 1048576), ramTotal: Math.round(totalMem() / 1048576),
     host: os.hostname(), appMem: appMemory.appMem, appMemComplete: appMemory.appMemComplete, appMemParts: appMemory.appMemParts, appMemNote: appMemory.appMemNote || '',
   };
 }
@@ -413,6 +421,7 @@ async function route(req, res) {
     if (lanWanted()) await remote.start(); else remote.stop();
     return U.json(res, 200, linkStatus());
   }
+  if (p === '/api/link/sendphone' && M === 'POST') { remote.sendToPhone = { at: Date.now() }; return U.json(res, 200, { ok: true, phone: remote.lastPhone }); }
   if (p === '/api/remote/state' && M === 'POST') { const b = await body(); if (b.state && typeof b.state === 'object') remote.setState(b.state); return U.json(res, 200, { ok: true }); }
 
   // ---------- Discord: "Escuchando …" en tu perfil ----------

@@ -155,10 +155,10 @@ function lyricsHtml() {
   if (lyr.loading) return `<div class="lyr-empty loading"><svg class="i"><use href="#i-lyr"/></svg><b>buscando la letra…</b></div>`;
   if (lyr.none && lyr.cast) return empty(lyr.cast === 'radio' ? 'radio en vivo' : 'podcast', lyr.cast === 'radio' ? 'las radios no tienen letra · arriba se ve el tema que está pasando (si la radio lo manda)' : 'los podcasts no tienen letra');
   if (lyr.none && lyr.offline) return empty('✈ sin internet', 'la letra de esta canción no quedó guardada', 'cuando vuelva internet aparece sola · las letras de lo que escuchás se guardan solas');
-  if (lyr.none) return empty('sin letra',
+  if (lyr.none) return `<div class="lyr-tools">${voiceBtn()}${chordBtn()}</div>` + empty('sin letra',
     lyr.ytm && lyr.ytId ? 'YouTube Music no tiene letra para esta versión' : 'no se encontró letra para esta canción',
     lyr.online ? 'se buscó en YouTube Music y LRCLIB' : 'activá LRCLIB en ajustes → letras para buscar en más lugares');
-  const tr = lyr.tr, tools = `<div class="lyr-tools"><button class="cb sm" data-lt="tr">${tr ? 'ocultar traducción' : '🌐 traducir'}</button></div>`;
+  const tr = lyr.tr, tools = `<div class="lyr-tools"><button class="cb sm" data-lt="tr">${tr ? 'ocultar traducción' : '🌐 traducir'}</button>${voiceBtn()}${singBtn()}${chordBtn()}</div>`;
   if (lyr.lines && lyr.lines.length) return tools + lyr.lines.map((l, i) => `<div class="ln" data-l="${i}" data-t="${l.t}">${l.text.split(' ').map((w) => `<span class="lw">${esc(w)}</span>`).join(' ')}${tr && tr[i] && tr[i] !== l.text ? `<div class="tr">${esc(tr[i])}</div>` : ''}</div>`).join('') + `<div class="src">fuente: ${esc(lyr.source)}${tr ? ' · traducción: MyMemory' : ''}</div>`;
   return tools + `<pre>${esc(lyr.plain || '')}</pre>${tr ? `<pre class="tr">${esc(tr.join('\n'))}</pre>` : ''}<div class="src">fuente: ${esc(lyr.source)} · sin marcas de tiempo</div>`;
 }
@@ -170,6 +170,76 @@ function paintLyrics() {
   }
   syncLyrics(engine.time);
 }
+// 🎤 karaoke: con voz → sin voz → voz bajita (para cantar acompañado) → con voz. Dura hasta cerrar Petalwave.
+const VOICE = [[0, '🎤 sacar la voz'], [1, '🎤 sin voz'], [0.75, '🎤 voz bajita']];
+function voiceBtn() {
+  if (!engine.setVoiceCut) return '';
+  const i = Math.max(0, VOICE.findIndex((v) => v[0] === (engine.voiceCut || 0)));
+  return `<button class="cb sm${i ? ' on' : ''}" data-lt="voz" title="karaoke: saca la voz de la canción (funciona con la mayoría de las canciones en estéreo)">${VOICE[i][1]}</button>`;
+}
+function cycleVoice() {
+  const i = Math.max(0, VOICE.findIndex((v) => v[0] === (engine.voiceCut || 0)));
+  const n = VOICE[(i + 1) % VOICE.length];
+  engine.setVoiceCut(n[0]);
+  if (n[0] === 1) toast('🎤 modo karaoke', { sub: 'se saca la voz que está al medio · con algunas canciones queda un eco', ms: 2600 });
+  paintLyrics();
+}
+
+// 🎙 puntaje de karaoke (singscore.js): el botón muestra los puntos en vivo
+let singPts = null;
+function singBtn() {
+  if (!navigator.mediaDevices || !engine.setVoiceCut) return '';
+  return `<button class="cb sm${singPts != null ? ' on' : ''}" data-lt="sing" title="cantá y el micrófono te da puntos según qué tan afinado vas (no se graba nada)">${singPts != null ? `🎙 ${singPts} pts · parar` : '🎙 puntaje'}</button>`;
+}
+async function toggleSing() {
+  const m = await import('./singscore.js');
+  if (m.singing()) m.stopSinging(true); else await m.startSinging();
+}
+bus.on('sing', (p) => {
+  singPts = p;
+  for (const b of document.querySelectorAll('[data-lt="sing"]')) b.outerHTML = singBtn();
+});
+
+// 🎸 acordes (chords.js): el botón muestra el acorde que suena y los anteriores, más chicos
+let chordNow = null;
+function chordBtn() {
+  if (!engine.setVoiceCut) return '';
+  if (chordNow == null) return `<button class="cb sm" data-lt="chords" title="muestra el acorde que suena, para tocar con la guitarra o el piano">🎸 acordes</button>`;
+  return `<button class="cb sm on lyr-chord" data-lt="chords" title="tocá para dejar de mostrar los acordes">🎸 <b>${esc(chordNow || '…')}</b>${chordPrev.slice(1, 4).map((c) => `<i>${esc(c)}</i>`).join('')}</button>`;
+}
+let chordPrev = [];
+async function toggleChords() {
+  const m = await import('./chords.js');
+  if (m.chordsOn()) m.stopChords(); else m.startChords();
+}
+bus.on('chord', async (c) => {
+  chordNow = c;
+  chordPrev = c ? (await import('./chords.js')).recentChords() : [];
+  for (const b of document.querySelectorAll('[data-lt="chords"]')) b.outerHTML = chordBtn();
+});
+
+// 🌐 una palabra de la letra → tu idioma (MyMemory, como la letra entera). Se guardan las últimas 500.
+const WORD_KEY = 'pw-lyr-words';
+async function wordMeaning(raw, el) {
+  const word = String(raw || '').replace(/^[^\p{L}\p{N}']+|[^\p{L}\p{N}']+$/gu, '').toLowerCase().slice(0, 40);
+  if (!word) return;
+  const to = getLang(), cache = local.get(WORD_KEY, {}) || {}, ck = to + ':' + word;
+  el.classList.add('lw-hit'); setTimeout(() => el.classList.remove('lw-hit'), 1200);
+  let out = cache[ck];
+  if (!out) {
+    try {
+      const r = await fetch('https://api.mymemory.translated.net/get?' + new URLSearchParams({ q: word, langpair: 'autodetect|' + to }), { signal: AbortSignal.timeout(8000) }).then((x) => x.json());
+      if (r.quotaFinished || r.responseStatus === 429) return toast('se terminaron las traducciones gratis de hoy', { kind: 'warn' });
+      out = String((r.responseData && r.responseData.translatedText) || '').trim().slice(0, 80);
+      if (!out) throw new Error('sin respuesta');
+      const keys = Object.keys(cache); if (keys.length > 500) for (const k of keys.slice(0, 100)) delete cache[k];
+      cache[ck] = out; local.set(WORD_KEY, cache);
+    } catch { return toast('no pude traducir esa palabra', { sub: '¿hay internet?', kind: 'warn', ms: 2200 }); }
+  }
+  if (out.toLowerCase() === word) return toast(`🌐 «${word}»`, { sub: 'ya está en tu idioma (o no tiene traducción)', ms: 2400 });
+  toast(`🌐 ${word} → ${out}`, { sub: 'doble clic en cualquier palabra de la letra', ms: 4000 });
+}
+
 // traducir la letra (MyMemory: gratis, ~5000 letras por día sin cuenta). Cada traducción se guarda y no se vuelve a pedir.
 const TR_KEY = 'pw-lyr-tr';
 async function toggleTranslation() {
@@ -227,7 +297,16 @@ export function initSide() {
   $('#sideTabs .tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-side]'); if (b) setSideTab(b.dataset.side); });
   for (const id of ['#sbLyrics', '#fLyrics']) $(id).addEventListener('click', (e) => {
     if (e.target.closest('[data-lt="tr"]')) return toggleTranslation();
+    if (e.target.closest('[data-lt="voz"]')) return cycleVoice();
+    if (e.target.closest('[data-lt="sing"]')) return toggleSing();
+    if (e.target.closest('[data-lt="chords"]')) return toggleChords();
     const l = e.target.closest('[data-t]'); if (l) engine.seek(+l.dataset.t);
+  });
+  // doble clic (o mantener apretada en el celular) sobre una palabra: qué significa
+  for (const id of ['#sbLyrics', '#fLyrics']) for (const ev of ['dblclick', 'contextmenu']) $(id).addEventListener(ev, (e) => {
+    const w = e.target.closest('.lw'); if (!w) return;
+    e.preventDefault(); window.getSelection()?.removeAllRanges();
+    wordMeaning(w.textContent, w);
   });
   bus.on('queue', () => { renderQueue(); renderHist(); });
   bus.on('np', (t) => { if (tab === 'lyrics' || !$('#full').hidden) loadLyrics(t); else lyr = { id: null }; });

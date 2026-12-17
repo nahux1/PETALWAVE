@@ -201,8 +201,14 @@ class MainActivity : Activity() {
         }
     }
 
-    // la música sigue con la app en segundo plano: no se pausa el WebView
+    // la música sigue con la app en segundo plano: no se pausa el WebView. Pero la página no se entera de que no
+    // se ve (document.hidden queda en false), así que se le avisa: frena el video de fondo y las animaciones
     override fun onPause() { super.onPause() }
+    override fun onStop() { super.onStop(); appVisible(false) }
+    override fun onStart() { super.onStart(); appVisible(true) }
+    private fun appVisible(v: Boolean) {
+        if (::web.isInitialized && App.serverReady) web.evaluateJavascript("document.dispatchEvent(new CustomEvent('pw-visible',{detail:$v}))", null)
+    }
 
     // carpeta elegida en el explorador del teléfono (content://…/tree/primary:Music/Rock) → ruta de archivo
     private fun treeToPath(uri: Uri): String? {
@@ -273,6 +279,8 @@ class MainActivity : Activity() {
             }
         } catch (_: Exception) { "wifi" }
         @JavascriptInterface fun media(json: String) = PlayerService.update(json)
+        @JavascriptInterface fun lyrics(json: String) = PlayerService.lyrics(json)
+        @JavascriptInterface fun sensors(flip: Boolean, run: Boolean) = PlayerService.sensors(flip, run)
         // alarma con música: alarma del sistema (suena aunque el celular esté bloqueado); "0" la borra
         @JavascriptInterface fun alarm(at: String) = runOnUiThread {
             try {

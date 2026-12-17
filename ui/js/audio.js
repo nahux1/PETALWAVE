@@ -28,6 +28,67 @@ class Engine {
     this.crossfade = 2;
     this.autoLevel = true;   // volumen parejo
     this.smart = true;       // saltar silencios al principio y al final
+    this.peekNext = null;    // el reproductor dice cuál sigue si es el mismo disco: entra sin cortes
+  }
+  // 💿 discos sin cortes: la siguiente del mismo álbum se carga en el otro reproductor unos segundos antes
+  // y arranca justo cuando termina esta (sin el medio segundo de silencio de cargar el archivo)
+  gapCheck(d) {
+    const el = d.el, m = d.m;
+    if (!this.peekNext || d.video || !m || m.endedFired || this.nearEndFired || !isFinite(el.duration)) return;
+    const left = (el.duration - el.currentTime) / (el.playbackRate || 1);
+    if (left < 6 && !m.pre) { const n = this.peekNext(); m.pre = n ? n.id : '-'; if (n) this.preload(n); }
+    if (left < 0.6 && m.pre && m.pre !== '-' && !m.gapT) {
+      m.gapT = setTimeout(() => {
+        m.gapT = 0;
+        const rest = el.duration - el.currentTime;
+        if (d !== this.active || d.m !== m || m.endedFired || this.nearEndFired || el.paused || rest > 0.2) return;
+        m.endedFired = true; m.gapless = true;
+        bus.emit('eng:ended', m.id);
+      }, Math.max(0, left * 1000 - 25));
+    }
+  }
+  preload(t) {
+    const o = this.decks.find((x) => x !== this.active && !x.video);
+    if (!o || t.video) return;
+    o.el.pause(); o.gain.gain.cancelScheduledValues(this.ctx.currentTime); o.gain.gain.value = 0;
+    o.el.src = mediaUrl(t.id); o.el.load();
+  }
+
+  // 🎤 karaoke: saca la voz. La voz casi siempre está grabada al medio (igual en los dos canales): se deja solo la
+  // diferencia entre izquierda y derecha y se le suman los graves del medio (bajo y bombo) para que no quede flaca.
+  // a = 0 normal · 0.75 voz bajita · 1 sin voz. Con música en mono no hay nada que separar.
+  setVoiceCut(a) {
+    a = Math.max(0, Math.min(1, +a || 0));
+    this.voiceCut = a;
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    if (!this.kar) {
+      const mono = (g = 1) => { const n = ctx.createGain(); n.gain.value = g; n.channelCount = 1; n.channelCountMode = 'explicit'; n.channelInterpretation = 'speakers'; return n; };
+      // la diferencia va igual a los dos lados (no en contrafase): así también se escucha en un parlante mono de celular
+      const sp = ctx.createChannelSplitter(2), l = mono(0.5), r = mono(-0.5), side = mono();
+      sp.connect(l, 0); sp.connect(r, 1); l.connect(side); r.connect(side);
+      const mid = mono(0.75), lp1 = ctx.createBiquadFilter(), lp2 = ctx.createBiquadFilter();
+      lp1.type = lp2.type = 'lowpass'; lp1.frequency.value = lp2.frequency.value = 160;
+      mid.connect(lp1); lp1.connect(lp2);
+      const wet = ctx.createGain(), dry = ctx.createGain();
+      side.connect(wet); lp2.connect(wet);
+      this.kar = { sp, mid, wet, dry, on: false };
+    }
+    const k = this.kar, t = ctx.currentTime;
+    if (a > 0 && !k.on) {
+      // entre el preamp y los graves (los efectos en vivo de sfx.js usan el tramo de antes: mezcla → preamp)
+      this.pre.disconnect(this.bass);
+      this.pre.connect(k.dry); this.pre.connect(k.sp); this.pre.connect(k.mid);
+      k.dry.connect(this.bass); k.wet.connect(this.bass);
+      k.on = true;
+    } else if (!a && k.on) {
+      this.pre.connect(this.bass);
+      for (const n of [k.dry, k.sp, k.mid]) this.pre.disconnect(n);
+      k.dry.disconnect(); k.wet.disconnect();
+      k.on = false;
+      return;
+    }
+    if (a) { k.dry.gain.setTargetAtTime(1 - a, t, 0.05); k.wet.gain.setTargetAtTime(a * 1.3, t, 0.05); }   // 1.3: lo que queda suena más bajo
   }
 
   init(videoEl) {
@@ -56,6 +117,7 @@ class Engine {
     this.analyser.connect(this.master); this.master.connect(this.limiter); this.limiter.connect(ctx.destination);
     this.analyser.connect(this.split); this.split.connect(this.aL, 0); this.split.connect(this.aR, 1);
     this.setNorm(false);
+    if (this.voiceCut) this.setVoiceCut(this.voiceCut);
 
     const mk = (el) => {
       el.crossOrigin = 'anonymous'; el.preload = 'auto';
@@ -141,6 +203,7 @@ class Engine {
         this.nearEndFired = true;
         bus.emit('eng:nearend', this.track.id);
       }
+      this.gapCheck(d);
     });
     on('ended', () => {
       if (!d.m || !d.m.started || d.m.endedFired || this.nearEndFired) return;
@@ -179,7 +242,8 @@ class Engine {
     if (loudDirty) saveLoud();   // guardar lo medido de la anterior
     next.m = { id: track.id, sum: 0, n: 0, leadSil: 0, lead: !!startAt, tailSil: 0, tailFired: false };
     if (!next.video) this.applyLevel(next, loudMap[track.id], 0.02);   // si ya la medimos, arranca ajustada
-    next.el.src = mediaUrl(track.id);
+    const url = mediaUrl(track.id);
+    if (next.el.getAttribute('src') !== url) next.el.src = url;   // ya precargada (disco sin cortes): no se vuelve a pedir
     next.el.currentTime = 0;
     if (startAt > 0) {
       await new Promise((ok) => { const f = () => { next.el.removeEventListener('loadedmetadata', f); ok(); }; next.el.addEventListener('loadedmetadata', f); setTimeout(ok, 3000); });
@@ -245,7 +309,7 @@ class Engine {
     if (playing) { this.ramp(d, 0, 0.04); await wait(45); }
     d.el.currentTime = Math.max(0, Math.min(d.el.duration - 0.25, t));
     this.nearEndFired = false;
-    if (d.m) { d.m.lead = true; d.m.tailSil = 0; d.m.tailFired = false; }   // si moviste la barra, no saltar nada solo
+    if (d.m) { d.m.lead = true; d.m.tailSil = 0; d.m.tailFired = false; clearTimeout(d.m.gapT); d.m.gapT = 0; }   // si moviste la barra, no saltar nada solo
     if (playing) this.ramp(d, this.level(), 0.06);
     bus.emit('eng:seek');
   }

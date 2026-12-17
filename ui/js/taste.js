@@ -343,7 +343,7 @@ export function nope(t) {
 // cada momento tiene su propio perfil (lo que escuchás a esa hora) mezclado con el general
 export const SLOTS = {
   madrugada: { name: 'de madrugada', icon: '☾', from: 0, to: 6, mood: 'relajarte' },
-  manana: { name: 'de la mañana', icon: '☀', from: 6, to: 12, mood: 'concentrarte' },
+  manana: { name: 'de la mañana', icon: '☀️', from: 6, to: 12, mood: 'concentrarte' },
   tarde: { name: 'de la tarde', icon: '◐', from: 12, to: 19, mood: 'entrenar' },
   noche: { name: 'de la noche', icon: '☾', from: 19, to: 24, mood: 'relajarte' },
 };
@@ -537,5 +537,25 @@ export function musicDNA() {
     styles: [...p.topTags, ...p.topGenres].slice(0, 6).map((x) => ({ name: x.name, v: x.v })),
     artists: p.topArtists.slice(0, 6).map((x) => ({ name: prettyArtist(x.name), v: x.v })),
     bpm, energy, dur, hours, repeats, discovery: discStats(),
+    // tonalidad (mayor/menor) y la energía de noche contra la de día, para explicarlo en palabras
+    minor: (() => { const k = ids.map((id) => dj[id] && dj[id].key).filter((v) => v != null); return k.length >= 8 ? k.filter((v) => v >= 12).length / k.length : null; })(),
+    nightE: median(plays.filter((e) => { const h = new Date(e.t).getHours(); return h >= 21 || h < 5; }).map((e) => { const x = dj[e.yt ? 'yt_' + e.yt : e.id]; return x && x.e; }).filter((v) => v != null)),
+    dayE: median(plays.filter((e) => { const h = new Date(e.t).getHours(); return h >= 8 && h < 19; }).map((e) => { const x = dj[e.yt ? 'yt_' + e.yt : e.id]; return x && x.e; }).filter((v) => v != null)),
   };
+}
+
+// 💬 ¿por qué me gusta lo que me gusta? El ADN musical contado en palabras simples (solo lo que hay datos para decir)
+export function tasteWords(d = musicDNA()) {
+  if (!d || d.plays < 15) return [];
+  const out = [], st = d.styles.map((x) => x.name), ar = d.artists.map((x) => x.name);
+  if (st.length) out.push(`Lo tuyo es ${st.length > 1 ? st[0] + ' y ' + st[1] : st[0]}${ar.length ? `, y siempre volvés a ${ar[0]}` : ''}.`);
+  else if (ar.length) out.push(`Siempre volvés a ${ar[0]}${ar[1] ? ' y ' + ar[1] : ''}.`);
+  if (d.bpm) out.push(d.bpm < 90 ? 'Te gustan los temas lentos, que se toman su tiempo.' : d.bpm < 112 ? 'Preferís un ritmo tranquilo, para escuchar sin apuro.' : d.bpm < 135 ? 'Tu ritmo es el del medio: para mover la cabeza sin cansarte.' : 'Te van los temas rápidos, con pulso alto.');
+  if (d.minor != null) { if (d.minor >= 0.62) out.push('Te tiran los tonos menores: lo melancólico te gana.'); else if (d.minor <= 0.38) out.push('Elegís sobre todo tonos mayores, los que suenan más luminosos.'); }
+  if (d.nightE != null && d.dayE != null) { if (d.nightE < d.dayE - 0.08) out.push('A la noche bajás un cambio: escuchás cosas más tranquilas que de día.'); else if (d.nightE > d.dayE + 0.08) out.push('A la noche subís la intensidad: lo más fuerte lo dejás para tarde.'); }
+  if (d.repeats[0] && d.repeats[0].n >= 5) out.push(`«${d.repeats[0].title}» es tu canción imán: la pusiste ${d.repeats[0].n} veces.`);
+  const full = 1 - d.skipRate;
+  if (full >= 0.85) out.push('Sos de escuchar las canciones enteras.'); else if (full < 0.6) out.push('Salteás bastante: cuando ponés música, buscás algo puntual.');
+  if (d.dur) { if (d.dur < 170) out.push('Te gustan cortitas, que vayan al grano.'); else if (d.dur > 300) out.push('No te asustan los temas largos.'); }
+  return out;
 }
