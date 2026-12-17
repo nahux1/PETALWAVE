@@ -78,7 +78,77 @@ const clean = (g) => ({
   id: String(g.id || '').slice(0, 24), kind: ['song', 'love', 'capsule'].includes(g.kind) ? g.kind : 'song',
   from: String(g.from || 'alguien').slice(0, 24), fromPk: okPk(g.fromPk) ? g.fromPk : '', av: okAv(g.av, 2600) ? g.av : '', songs: (Array.isArray(g.songs) ? g.songs : []).slice(0, 25),
   title: String(g.title || '').slice(0, 60), msg: String(g.msg || '').slice(0, 800), open: +g.open || 0, at: +g.at || Date.now(),
+  ...(okVoice(g) ? { vu: g.vu, vk: g.vk } : {}),
 });
+
+// ---------- 🎙 audio de la dedicatoria ----------
+// hasta 10 s de tu voz que suenan antes de la canción. No entra en un mensaje de ntfy (máximo ~4 KB): se sube como
+// archivo adjunto, cifrado con una clave al azar que viaja dentro del mensaje (ya cifrado para esa persona).
+// ntfy.sh borra los adjuntos a las 3 horas: al llegar, Petalwave lo baja y lo guarda (los últimos 15 audios).
+const VOICE_KEY = 'pw-gift-voice';
+const okVoice = (g) => typeof g.vu === 'string' && /^https:\/\/ntfy\.sh\/file\/[\w-]{6,40}\.bin$/.test(g.vu) && typeof g.vk === 'string' && /^[\w-]{58,62}$/.test(g.vk);
+export const canRecord = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+async function uploadVoice(blob) {
+  const raw = crypto.getRandomValues(new Uint8Array(32)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt']);
+  const c = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, await blob.arrayBuffer());
+  const topic = 'pwv' + hexOf(crypto.getRandomValues(new Uint8Array(12)));
+  const r = await fetch(NTFY + topic, { method: 'PUT', body: c, headers: { Filename: 'v.bin', Firewall: 'no' } });   // sin «Cache: no»: con eso ntfy tampoco guarda el adjunto
+  const j = r.ok ? await r.json() : null;
+  if (!j || !j.attachment || !j.attachment.url) throw new Error('no se pudo subir el audio');
+  const both = new Uint8Array(44); both.set(raw); both.set(iv, 32);
+  return { vu: j.attachment.url, vk: b64u(both) };
+}
+async function voiceOf(g) {
+  if (!okVoice(g)) return null;
+  const cache = local.get(VOICE_KEY, {}) || {};
+  let data = cache[g.id] ? unb64u(cache[g.id]) : null;
+  if (!data) {
+    try { const r = await fetch(g.vu); if (!r.ok) return null; data = new Uint8Array(await r.arrayBuffer()); } catch { return null; }
+    const ks = Object.keys(cache); if (ks.length >= 15) delete cache[ks[0]];
+    cache[g.id] = b64u(data); local.set(VOICE_KEY, cache);
+  }
+  try {
+    const kv = unb64u(g.vk), key = await crypto.subtle.importKey('raw', kv.slice(0, 32), 'AES-GCM', false, ['decrypt']);
+    return new Blob([await crypto.subtle.decrypt({ name: 'AES-GCM', iv: kv.slice(32) }, key, data)]);
+  } catch { return null; }
+}
+function playVoice(blob) {
+  return new Promise((done) => {
+    const a = new Audio(URL.createObjectURL(blob));
+    const end = () => { URL.revokeObjectURL(a.src); done(); };
+    a.onended = end; a.onerror = end;
+    a.play().catch(end);
+  });
+}
+// grabar: tocás y graba hasta 10 s (o hasta que tocás de nuevo)
+function voiceRecorder(box, onBlob) {
+  const btn = box.querySelector('#gfRec'), info = box.querySelector('#gfRecInfo');
+  if (!btn) return;
+  let rec = null, stream = null, stopT = 0, blob = null;
+  const idle = () => { btn.textContent = blob ? '🎙 grabar de nuevo' : '🎙 grabar un audio'; btn.classList.remove('on'); };
+  btn.onclick = async () => {
+    if (rec) { rec.stop(); return; }
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+    catch { toast('no se pudo usar el micrófono', { kind: 'warn' }); return; }
+    const chunks = [];
+    rec = new MediaRecorder(stream, { audioBitsPerSecond: 24000 });
+    rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    rec.onstop = () => {
+      clearTimeout(stopT); stream.getTracks().forEach((t) => t.stop()); rec = null;
+      blob = chunks.length ? new Blob(chunks, { type: chunks[0].type }) : null;
+      onBlob(blob); idle();
+      info.innerHTML = blob ? '✓ audio listo · <a href="#" data-v="play">escuchar</a> · <a href="#" data-v="del">borrar</a>' : '';
+    };
+    rec.start(); btn.textContent = '⏹ parar'; btn.classList.add('on'); info.textContent = 'grabando… (hasta 10 s)';
+    stopT = setTimeout(() => rec && rec.stop(), 10000);
+  };
+  info.onclick = (e) => {
+    const v = e.target.closest('[data-v]'); if (!v) return; e.preventDefault();
+    if (v.dataset.v === 'play' && blob) playVoice(blob);
+    if (v.dataset.v === 'del') { blob = null; onBlob(null); info.textContent = ''; idle(); }
+  };
+}
 
 // ---------- buzón ----------
 const gifts = () => (Array.isArray(P.get('gifts')) ? P.get('gifts') : []);
@@ -115,6 +185,7 @@ function onMsg(o) {
     const g = clean(o);
     if (!g.id || !g.songs.length) return;
     if (!store(g)) return;
+    if (g.vu) voiceOf(g);   // bajarlo ya: ntfy.sh lo borra a las 3 horas
     const love = g.kind === 'love';
     toast(love ? `💌 ${g.from} te mandó una dedicatoria` : g.kind === 'capsule' ? `⏳ ${g.from} te mandó una cápsula del tiempo` : `🎁 ${g.from} te regaló ${g.songs.length > 1 ? 'una playlist' : 'una canción'}`, { sub: g.kind === 'capsule' && g.open > Date.now() ? 'se abre el ' + new Date(g.open).toLocaleDateString() : 'tocá para abrirla', ms: 9000, action: { label: 'abrir', fn: () => openGift(g.id) } });
     paintCards();
@@ -252,16 +323,18 @@ export async function sendGift({ ids = [], kind = 'song', to = '', title = '' } 
   const opts = [...(c ? [{ v: 'couple', l: '💞 ' + c.name + ' (tu pareja)' }] : []), ...people.map((p, i) => ({ v: 'p' + i, l: '👤 ' + p.name })), { v: 'code', l: '🔗 con un código (lo mandás por WhatsApp)' }];
   if (kind === 'love' && !to) to = c ? 'couple' : '';
   const first = T(ids[0]);
+  let voice = null;
   const r = await modal({
     title: kind === 'love' ? '💌 dedicar ' + (songs.length > 1 ? 'una playlist' : '«' + (first ? first.title : '') + '»') : '🎁 regalar ' + (songs.length > 1 ? `${songs.length} canciones` : '«' + (first ? first.title : '') + '»'),
     html: `<div class="gform">
       <label>para <select id="gfTo">${opts.map((o) => `<option value="${o.v}"${o.v === to ? ' selected' : ''}>${esc(o.l)}</option>`).join('')}</select></label>
       <div class="gkinds">${[['song', '🎁 regalo'], ['love', '💌 dedicatoria de amor'], ['capsule', '⏳ cápsula del tiempo']].map(([k, l]) => `<label class="gk"><input type="radio" name="gfK" value="${k}"${k === kind ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div>
       <textarea id="gfMsg" class="qrcode-txt" rows="4" maxlength="800" placeholder="${kind === 'love' ? 'esta canción me hace pensar en vos…' : 'escuchá esta, te va a gustar'}"></textarea>
+      ${canRecord() ? '<div class="gvoice"><button type="button" class="cb sm" id="gfRec">🎙 grabar un audio</button><span class="m" id="gfRecInfo">hasta 10 s con tu voz, suena antes de la canción</span></div>' : ''}
       <label id="gfOpenRow"${kind === 'capsule' ? '' : ' hidden'}>se abre el <input type="date" id="gfOpen" class="inp" min="${new Date(Date.now() + 864e5).toISOString().slice(0, 10)}" value="${nextLoveDay()}"></label>
       ${songs.length > 1 ? `<div class="m">${songs.length} canciones${title ? ' · «' + esc(title) + '»' : ''}</div>` : ''}
       <div class="m" id="gfHint">${people.length || c ? 'directo: le llega cifrado y solo su Petalwave lo abre (tiene 12 h para abrir la app)' : 'no hay nadie conectado con nombre: usá el código'}</div></div>`,
-    onOpen: (box) => { box.querySelectorAll('[name="gfK"]').forEach((x) => (x.onchange = () => { box.querySelector('#gfOpenRow').hidden = box.querySelector('[name="gfK"]:checked').value !== 'capsule'; })); },
+    onOpen: (box) => { voiceRecorder(box, (b) => { voice = b; }); box.querySelectorAll('[name="gfK"]').forEach((x) => (x.onchange = () => { box.querySelector('#gfOpenRow').hidden = box.querySelector('[name="gfK"]:checked').value !== 'capsule'; })); },
     actions: [{ label: 'cancelar', value: null }, { label: kind === 'love' ? 'mandar 💌' : 'mandar', primary: true, fn: (box) => {
       const k = box.querySelector('[name="gfK"]:checked').value, open = k === 'capsule' ? new Date(box.querySelector('#gfOpen').value + 'T00:00').getTime() : 0;
       if (k === 'capsule' && !(open > Date.now())) { toast('elegí una fecha que todavía no pasó'); return false; }
@@ -270,6 +343,10 @@ export async function sendGift({ ids = [], kind = 'song', to = '', title = '' } 
   });
   if (!r) return;
   const g = { t: 'gift', id: b64u(crypto.getRandomValues(new Uint8Array(9))), kind: r.kind, songs, title, msg: r.msg, open: r.open };
+  if (voice) {
+    try { Object.assign(g, await uploadVoice(voice)); }
+    catch { toast('el audio no se pudo subir: va sin audio', { kind: 'warn' }); }
+  }
   if (r.to === 'code') return showCode(g);
   const pk = r.to === 'couple' ? (c && c.pk) : (people[+r.to.slice(1)] || {}).pk;
   try { await post(pk, g); toast(r.kind === 'love' ? '💌 dedicatoria enviada' : r.kind === 'capsule' ? '⏳ cápsula enviada' : '🎁 regalo enviado', { sub: r.kind === 'capsule' ? 'se abre el ' + new Date(r.open).toLocaleDateString() : '' }); }
@@ -305,12 +382,22 @@ export async function openGift(id) {
       ${special ? '<div class="gval">feliz San Valentín</div>' : ''}
       <div class="gfrom">${avatarHtml(g.from, g.av, 40)}<b>${esc(g.from)}</b></div>
       ${g.msg ? `<p class="gmsg">${esc(g.msg)}</p>` : ''}
+      ${g.vu ? '<p class="m">🎙 tiene un audio: suena antes de la canción</p>' : ''}
       <div class="gsongs">${g.songs.map((s) => `<div><b>${esc(s.ti)}</b><span class="m">${esc(s.a)}</span></div>`).join('')}</div>
       <div class="m">${g.title ? '«' + esc(g.title) + '» · ' : ''}${new Date(g.at).toLocaleDateString()}</div></div>`,
     actions: [g.songs.length > 1 ? { label: 'guardar como playlist', value: 'save' } : null, g.fromPk ? { label: love ? '💌 responder' : 'responder', value: 'reply' } : null, { label: '▶ escuchar', primary: true, value: 'play' }].filter(Boolean),
     wide: love,
   });
-  if (r === 'play') (await import('./player.js')).playList(ids, 0);
+  if (r === 'play') {
+    const v = g.vu ? await voiceOf(g) : null;
+    if (g.vu && !v) toast('el audio ya no está', { sub: 'los audios duran 3 horas si Petalwave estaba cerrado cuando llegó', kind: 'warn' });
+    if (v) {
+      const { engine } = await import('./audio.js');
+      if (!engine.paused) await engine.pause();   // que se escuche la voz sola
+      toast('🎙 ' + g.from + ' te dice…', { ms: 4000 }); await playVoice(v);
+    }
+    (await import('./player.js')).playList(ids, 0);
+  }
   if (r === 'save') { const p = await plOp({ create: { name: g.title || (love ? '💌 de ' : '🎁 de ') + g.from, tracks: ids } }); toast('playlist «' + p.name + '» guardada'); }
   if (r === 'reply') {
     const c = couple(), to = c && c.pk === g.fromPk ? 'couple' : '';
@@ -368,3 +455,4 @@ export function initGifts() {
   });
 }
 export { openCodeDialog };
+export const _voice = { uploadVoice, voiceOf };   // para las pruebas

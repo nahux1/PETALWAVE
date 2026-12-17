@@ -7,6 +7,7 @@ const isAndroid = !!window.PetalwaveNative;
 const niceAndroid = (f) => f.replace(/^\/storage\/emulated\/0\/?/, 'Teléfono › ').replace(/^\/storage\/([\w-]+)\/?/, 'Tarjeta SD › ').replace(/\//g, ' › ');
 import { allThemes, setTheme, setDyn } from './theme.js';
 import { customizerHtml, bindCustomizer, PERF, perf, setPerf } from './custom.js';
+import { hwInfo, hwText, TIERS } from './hw.js';
 import { checkUpdate, openUpdate } from './update.js';
 import { setCaps } from './caps.js';
 import { linkSettingsHtml, bindLinkSettings } from './link.js';
@@ -88,11 +89,15 @@ export async function renderSettings() {
       ${chk('djTempo', 'ajustar el tempo en los cruces', 'la que entra se acomoda al ritmo de la que sale (hasta 8%)')}
       ${chk('djKey', 'mezclar por tono', 'al ordenar la cola, junta canciones de tonalidades que combinan (rueda Camelot)', 'Petalwave detecta la tonalidad de cada canción (por ejemplo 8A = La menor). Las que están al lado en la rueda suenan bien juntas, como hacen los DJ.')}
       ${chk('genCovers', 'portadas generadas', 'las canciones sin portada reciben una imagen única dibujada a partir de su sonido')}
+      ${isAndroid ? chk('lockLyrics', '🎤 letra en la pantalla bloqueada', 'la línea que se canta aparece en la notificación', 'Con las canciones que tienen letra con tiempos, la línea que se está cantando reemplaza al artista en la notificación y en la pantalla bloqueada. Funciona con el motor normal.') : ''}
+      ${isAndroid ? chk('flipPause', '🙃 dar vuelta el celu pausa', 'boca abajo sobre la mesa: pausa · al levantarlo sigue', 'Usa el sensor de movimiento (no pide permisos). Solo escucha mientras suena la música.') : ''}
+      ${isAndroid ? chk('runMode', '🏃 modo correr', 'cuenta tus pasos y elige canciones a ese ritmo', 'Con el celu encima (bolsillo, brazalete), cuenta los pasos por minuto. De las próximas canciones de la cola pone primero la que va a tu ritmo y le ajusta un poquito la velocidad (hasta 6 %, sin cambiar el tono). Cada canción se mide una sola vez, la primera vez que aparece cerca en la cola.') : ''}
       ${isAndroid && window.PetalwaveNative.nativeOn ? `<label class="cfrow"><span>motor nativo de Android (beta)${tip('Hace sonar la música con el reproductor de Android (ExoPlayer) en vez del de la app: gasta menos batería, no se corta con la pantalla apagada y es necesario para Android Auto. Por ahora: ecualizador de Android (las bandas que tenga tu teléfono), sin fundido entre canciones ni volumen parejo, y el visualizador necesita el permiso de micrófono. Se aplica al reiniciar la app.')}<span class="m">necesario para Android Auto · menos batería</span></span><input type="checkbox" id="cNative" ${window.PetalwaveNative.nativeOn() ? 'checked' : ''}></label>` : ''}
       <div class="cfrow"><span>mis gustos<span class="m">géneros y artistas que te gustan, para las recomendaciones</span></span><button class="cb sm" id="cTaste">elegir</button></div>
       ${chk('karaoke', 'letra estilo karaoke', 'la línea que se canta se va llenando de color')}
       ${chk('batterySaver', 'ahorro de batería', 'con menos de 20% y sin cargar, apaga efectos', 'En celulares y notebooks: con poca batería pasa solo a "máximo rendimiento" (sin efectos ni animaciones) y vuelve cuando cargás.')}
       ${chk('autoLevel', 'volumen parejo', 'todas las canciones suenan a un volumen parecido', 'Petalwave mide el volumen real de cada canción mientras suena y la sube o la baja (hasta 8 dB) para que no haya saltos entre una muy baja y una muy fuerte. La medida se recuerda para la próxima vez.')}
+      ${chk('gapless', '💿 discos sin cortes', 'en un álbum, una canción entra pegada a la otra', 'Cuando la siguiente de la cola es la próxima pista del mismo disco (por ejemplo un disco en vivo), arranca justo cuando termina la anterior, sin silencio ni fundido.')}
       ${chk('smartGaps', 'transiciones inteligentes', 'salta los silencios largos al principio y al final', 'Si una canción termina con varios segundos de silencio (o arranca callada), pasa a la siguiente sin esperar, con el fundido de arriba.')}
       ${chk('resume', 'reanudar al abrir', 'vuelve a donde quedaste')}
       ${chk('adaptQueue', 'aleatorio inteligente', 'con aleatorio: tus favoritas primero, nada recién escuchado, sin repetir artista seguido, y la cola se acomoda a lo que venís escuchando o salteando', 'El aleatorio no es puro azar: baja lo que sonó hace poco, alterna estilos y artistas, prioriza tus favoritas y cada tanto mete una que no escuchaste. Si salteás varias seguidas (por ejemplo las tranquilas), las próximas de la cola se reordenan hacia lo que sí escuchás enteras.')}
@@ -161,6 +166,7 @@ export async function renderSettings() {
       <div class="cfrow"><span></span><button class="cb" id="cKeysReset">restaurar</button></div>
     </div>
     <div class="cfgsec"><h3>⚡ rendimiento ${tip('Elegí cuánto gasta petalwave. Tus ajustes no se borran: el modo solo apaga efectos mientras está puesto. También con el botón de la barra de arriba.')}</h3>
+      <label class="cfrow"><span>🖥 adaptar al equipo${tip('Petalwave mide la memoria (RAM), los núcleos y la velocidad del procesador al abrir, y en equipos viejos o modestos pone solo un modo más liviano (por ejemplo, en una PC de 2 GB: máximo rendimiento, y gasta menos en segundo plano). Si elegís un modo a mano, se respeta.')}<span class="m">${esc(hwInfo() ? hwText() + ' → nivel ' + (TIERS[hwInfo().tier] || {}).name : 'se mide al abrir Petalwave')}</span></span><input type="checkbox" data-p="perfAuto" ${p.perfAuto !== false ? 'checked' : ''}></label>
       <div class="perfs">${Object.entries(PERF).map(([k, m]) => `<button class="perf-o ${perf() === k ? 'on' : ''}" data-perf="${k}"><b>${m.icon} ${esc(m.name)}</b><span class="m">${esc(m.desc)}</span></button>`).join('')}</div>
       ${chk('blur', 'desenfoque de fondo', 'apagalo si la PC va lenta')}
       ${chk('anim', 'animaciones')}

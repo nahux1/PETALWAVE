@@ -15,8 +15,19 @@ function state() {
   return t ? {
     id: t.id, title: t.title, artist: t.artist || '', album: t.album || '', playing: !engine.paused, pos: engine.time || 0, dur: engine.duration || t.duration || 0,
     vol: Math.min(1, (P.get('vol') || {}).master ?? 1), liked: isLiked(t.id), shuffle: !!S.shuffle, repeat: S.repeat, hasCover: true, cover: coverUrl(t.id, 600), next,
+    q: handoffQueue(),
   } : { title: '', playing: false, next };
 }
+// la cola desde la canción actual (para "traer al celular": el celular la arma con las canciones de esta PC)
+export function handoffQueue(max = 100) {
+  const S = player.S, out = [];
+  for (let i = S.qi; i >= 0 && i < S.queue.length && out.length < max; i++) {
+    const x = T(S.queue[i]);
+    if (x) out.push({ id: x.pcId || x.id, title: String(x.title || '').slice(0, 200), artist: String(x.artist || '').slice(0, 200), dur: Math.round(x.duration || 0), yt: x.ytId || '' });
+  }
+  return out;
+}
+export function setPushing(v) { on = !!v; push(); }
 function push() {
   if (!on) return;
   clearTimeout(pushT);
@@ -74,6 +85,7 @@ export async function initRemote() {
   for (const ev of ['np', 'eng:state', 'eng:seek', 'queue', 'like', 'modes']) bus.on(ev, push);
   setInterval(() => { if (on && !engine.paused) push(); }, 10000);
   const s = await remoteStatus();
-  on = !!s.on;
+  let ln = false; try { ln = !!(await api.get('/api/link')).on; } catch {}
+  on = !!s.on || ln;   // también con el celular vinculado: así puede "traer" lo que suena
   push();
 }

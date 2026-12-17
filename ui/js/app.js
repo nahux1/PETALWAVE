@@ -29,6 +29,9 @@ import { initRemote } from './remotectl.js';
 import { initParty } from './party.js';
 import { initCast } from './cast.js';
 import { initDj } from './dj.js';
+import { initPhone } from './phone.js';
+import { initHw } from './hw.js';
+import { focusOn, toggleFocus } from './focus.js';
 import { initGenCovers } from './gencover.js';
 import { initMap } from './musicmap.js';
 import { initTikTok } from './tiktok.js';
@@ -179,6 +182,7 @@ const ACTIONS = {
       on && { label: 'apagar temporizador', icon: 'x', fn: () => player.setSleep(0) },
       { sep: true },
       { label: '⏰ alarma para despertar…', raw: true, fn: () => bus.emit('open-settings', 'alarm') },
+      { label: focusOn() ? '🎯 salir del modo concentración' : '🎯 modo concentración (25 + 5 min)', raw: true, fn: toggleFocus },
     ]);
   },
   full: () => toggleFull(), mini: () => toggleMini(), compact: toggleCompact,
@@ -434,7 +438,7 @@ async function boot() {
   applyPrefsClasses();
   if (P.get('easyUi') === undefined && !P.get('easyUiSeen')) setTimeout(() => {   // una sola vez: avisar que hay interfaz nueva y cómo volver
     P.set('easyUiSeen', true);
-    toast('🪄 interfaz nueva, más simple', { sub: 'si preferís la de antes: ajustes → interfaz → apagá "interfaz cómoda"', ms: 7000 });
+    toast('✨ interfaz nueva, más simple', { sub: 'si preferís la de antes: ajustes → interfaz → apagá "interfaz cómoda"', ms: 7000 });
   }, 2500);
   applyTheme();
   applyCustom();
@@ -465,6 +469,8 @@ async function boot() {
   initProfile();
   initCast();
   initDj();
+  initPhone();
+  initHw();
   initGenCovers();
   initMap();
   initTikTok();

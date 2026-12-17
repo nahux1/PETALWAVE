@@ -11,12 +11,12 @@ let wx = null, wxAt = 0, busy = false;
 
 // código de clima de open-meteo (WMO) → cómo está el día
 function sky(code) {
-  if ([95, 96, 99].includes(code)) return { k: 'tormenta', icon: '⛈', mood: 'relajarte' };
+  if ([95, 96, 99].includes(code)) return { k: 'tormenta', icon: '⛈️', mood: 'relajarte' };
   if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return { k: 'lluvia', icon: '🌧', mood: 'relajarte' };
   if ((code >= 71 && code <= 77) || code === 85 || code === 86) return { k: 'nieve', icon: '🌨', mood: 'relajarte' };
-  if (code === 45 || code === 48) return { k: 'niebla', icon: '🌫', mood: 'concentrarte' };
-  if (code >= 2) return { k: 'nublado', icon: '☁', mood: 'concentrarte' };
-  return { k: 'despejado', icon: '☀', mood: 'entrenar' };
+  if (code === 45 || code === 48) return { k: 'niebla', icon: '🌫️', mood: 'concentrarte' };
+  if (code >= 2) return { k: 'nublado', icon: '☁️', mood: 'concentrarte' };
+  return { k: 'despejado', icon: '☀️', mood: 'entrenar' };
 }
 // el clima propone y la hora termina de decidir
 export function pick(w, now = new Date()) {

@@ -7,7 +7,7 @@
 // Nunca se borra una playlist del otro lado ni un archivo. El servidor de la PC está en src/remote.js; el del celular,
 // en android/…/server.py (link_*).
 import { $, api, bus, esc, toast, modal, confirm2, ago, fmtSize, norm } from './core.js';
-import { D, mainArtist, loadPlaylists } from './data.js';
+import { D, T, mainArtist, loadPlaylists, remoteTrack } from './data.js';
 
 const isAndroid = !!window.PetalwaveNative;
 export const PC = { status: null, items: [], loaded: false };
@@ -55,6 +55,88 @@ export async function downloadFromPc(tracks) {
   catch (e) { toast(e.message, { kind: 'warn' }); }
 }
 
+// ---------- pasar la música entre el celular y la PC ----------
+// "📲 traer": el celular sigue con lo que suena en la PC (mismo punto, misma cola) y la PC se pausa.
+// "💻 seguir en la PC": al revés. Cada canción se busca en el otro lado: por su id de la PC, por título y artista,
+// o, si no está, online por YouTube Music. Lo que no aparece se saltea.
+const key = (title, artist) => norm(title).replace(/\s+/g, ' ').trim() + '|' + norm(mainArtist({ artist })).trim();
+function resolve(list) {
+  const byKey = new Map();
+  for (const t of D.tracks) { const k = key(t.title, t.artist); if (!byKey.has(k)) byKey.set(k, t.id); }
+  const byPc = new Map(PC.items.map((x) => [x.pcId, x]));
+  return list.map((t) => {
+    if (!t) return null;
+    if (isAndroid) { const x = byPc.get(t.id); if (x) return x.here && T(x.here) ? x.here : x.id; }
+    else if (t.id && D.byId.has(t.id)) return t.id;
+    const k = byKey.get(key(t.title, t.artist));
+    if (k) return k;
+    if (t.yt) return remoteTrack({ videoId: t.yt, title: t.title, artists: [t.artist], duration: t.dur }).id;
+    return null;
+  });
+}
+async function playResolved(list, index, pos, playing) {
+  const player = await import('./player.js'), { engine } = await import('./audio.js');
+  const ids = resolve(list);
+  let i = ids.slice(0, index + 1).filter(Boolean).length - 1;
+  const first = ids[index];
+  const ok = ids.filter(Boolean);
+  if (!ok.length) return 0;
+  if (!first) { i = Math.max(0, i + 1); pos = 0; }   // la que sonaba no está: arranca con la que sigue
+  player.playList(ok, Math.min(i, ok.length - 1), { startAt: pos });
+  if (!playing) setTimeout(() => { if (!engine.paused) player.toggle(); }, 600);
+  return ok.length;
+}
+export async function bringFromPc() {
+  if (!PC.loaded) await loadPcLibrary();
+  let r;
+  try { r = await api.get('/api/link/now'); } catch (e) { return toast('no se pudo hablar con la PC', { sub: e.message, kind: 'warn', ms: 4500 }); }
+  const st = r.state || {};
+  if (!st.q || !st.q.length) return toast(`en ${pcName()} no está sonando nada`, { ms: 2400 });
+  const pos = (st.pos || 0) + (st.playing && r.at ? Math.max(0, (r.now - r.at) / 1000) : 0);
+  const n = await playResolved(st.q, 0, pos, true);
+  if (!n) return toast('esas canciones no están en el celular ni online', { kind: 'warn' });
+  api.post('/api/link/now', { cmd: 'pause' }).catch(() => {});
+  toast(`📲 sigue acá lo que sonaba en ${pcName()}`, { sub: `${n} ${n === 1 ? 'canción' : 'canciones'} en la cola`, ms: 2600 });
+}
+// en la PC: "📱 seguir en el celular"
+export async function sendToPhone() {
+  try { await api.post('/api/link/sendphone', {}); } catch (e) { return toast('no se pudo', { sub: e.message, kind: 'warn' }); }
+  toast('📱 listo: abrí Petalwave en el celular', { sub: 'sigue ahí en el mismo segundo y acá se pausa · vale por 3 minutos', ms: 4500 });
+}
+export async function sendToPc() {
+  const { handoffQueue } = await import('./remotectl.js'), { engine } = await import('./audio.js'), player = await import('./player.js');
+  const tracks = handoffQueue();
+  if (!tracks.length) return toast('no está sonando nada para pasar', { ms: 2000 });
+  try { await api.post('/api/link/now', { handoff: { tracks, index: 0, pos: engine.time || 0, playing: true } }); }
+  catch (e) { return toast('no se pudo pasar a la PC', { sub: e.message, kind: 'warn', ms: 4500 }); }
+  if (!engine.paused) player.toggle();
+  toast(`💻 sigue en ${pcName()}`, { ms: 2200 });
+}
+
+// ---------- en el celular: mirar la PC cada 30 s mientras la app está a la vista ----------
+// - si la PC aparece en la WiFi (llegaste a casa) y estás escuchando: "¿seguís en la PC?"
+// - si en la PC tocaron "📱 seguir en el celular": se trae sola
+// Con la app en segundo plano no se mira (no gasta batería): se mira apenas la abrís.
+let seenPc = null, tookSend = +(localStorage.getItem('pw-link-took') || 0), watchT = 0;
+async function watchPc() {
+  if (!isPcLinked() || document.body.classList.contains('app-bg')) return;
+  let r = null;
+  try { r = await api.get('/api/link/now'); } catch { seenPc = false; return; }
+  const was = seenPc; seenPc = true;
+  if (r.send && r.send.at > tookSend) {
+    tookSend = r.send.at; localStorage.setItem('pw-link-took', String(tookSend));
+    return bringFromPc();
+  }
+  const { engine } = await import('./audio.js');
+  if (was === false && !engine.paused) toast(`🏠 ${pcName()} está cerca`, { sub: '¿seguís escuchando en la PC?', ms: 9000, action: { label: '💻 seguir en la PC', fn: sendToPc } });
+}
+function startWatch() {
+  clearInterval(watchT);
+  watchT = setInterval(watchPc, 30e3);
+  setTimeout(watchPc, 3000);
+  document.addEventListener('pw-visible', (e) => { if (e.detail !== false) setTimeout(watchPc, 800); });
+}
+
 // el código QR / de texto de la PC
 async function pairDialog() {
   const { startScan, stopScan } = await import('./share.js');
@@ -97,6 +179,7 @@ export async function bindLinkSettings() {
       : `<div class="cfrow"><span>vinculado con <b data-raw>${esc(st.name)}</b><span class="m">${st.online === false ? 'la PC no está en esta WiFi ahora' : 'en la misma WiFi'} · ${st.tracks} ${st.tracks === 1 ? 'canción' : 'canciones'} · juntado ${st.last ? ago(st.last) : 'nunca'}${st.summary ? ' · ' + esc(st.summary) : ''}${dl.busy ? ` · bajando ${dl.done}/${dl.total}` : ''}</span></span><button class="cb sm" data-lk="sync">⟳ juntar ahora</button></div>
         <label class="cfrow"><span>juntar playlists y ♥ solas<span class="m">cada 10 minutos, cuando estés en la misma WiFi</span></span><input type="checkbox" data-lk="auto" ${st.auto !== false ? 'checked' : ''}></label>
         <div class="cfrow"><span>canciones de la PC</span><button class="cb sm" data-lk="open">💻 ver</button></div>
+        <div class="cfrow"><span>pasar la música<span class="m">sigue en el mismo segundo, con la misma cola</span></span><span><button class="cb sm" data-lk="bring">📲 traer de la PC</button> <button class="cb sm" data-lk="send">💻 seguir en la PC</button></span></div>
         <div class="cfrow"><span>dejar de juntar<span class="m">lo que ya está en el celular queda</span></span><button class="cb sm danger" data-lk="unpair">desvincular</button></div>`;
     box.querySelectorAll('[data-lk]').forEach((b) => {
       const a = b.dataset.lk;
@@ -104,6 +187,8 @@ export async function bindLinkSettings() {
       b.onclick = async () => {
         if (a === 'pair') { if (await pairDialog()) bindLinkSettings(); }
         if (a === 'sync') { await syncNow(); bindLinkSettings(); }
+        if (a === 'bring') bringFromPc();
+        if (a === 'send') sendToPc();
         if (a === 'open') { (await import('./library.js')).go({ type: 'pc' }); bus.emit('ws', 'music'); }
         if (a === 'unpair' && (await confirm2('Desvincular', `¿Dejar de juntar con ${esc(st.name)}? Las canciones que bajaste y tus playlists quedan en el celular.`, 'desvincular', true))) {
           await api.post('/api/link/unpair', {}); PC.status = null;
@@ -117,9 +202,11 @@ export async function bindLinkSettings() {
   // PC
   let st = {}; try { st = await api.get('/api/link'); } catch {}
   box.innerHTML = `<label class="cfrow"><span>dejar que el celular se vincule<span class="m">${st.on ? (st.urls && st.urls.length ? 'activado · ' + esc(st.urls[0].replace(/^http:\/\/|\/$/g, '')) : 'activado, pero la PC no está en una red') : st.error ? 'no se pudo: ' + esc(st.error) : 'apagado'}${st.phone ? ' · celular conectado ' + ago(st.phone.at) : ''}</span></span><input type="checkbox" id="cLink" ${st.on ? 'checked' : ''}></label>
-    <div class="cfrow"><span>vincular un celular<span class="m">en el celular: ajustes → vincular PC y celular</span></span><button class="cb sm" id="cLinkQr">📱 mostrar código QR</button></div>`;
+    <div class="cfrow"><span>vincular un celular<span class="m">en el celular: ajustes → vincular PC y celular</span></span><button class="cb sm" id="cLinkQr">📱 mostrar código QR</button></div>
+    ${st.on ? `<div class="cfrow"><span>pasar la música al celular<span class="m">lo que suena acá sigue en el celular, en el mismo segundo (se pasa cuando abrís Petalwave en el celular, hasta 3 minutos)</span></span><button class="cb sm" id="cLinkSend">📱 seguir en el celular</button></div>` : ''}`;
+  const sb = $('#cLinkSend'); if (sb) sb.onclick = sendToPhone;
   const c = $('#cLink');
-  c.onchange = async () => { st = await api.post('/api/link/config', { on: c.checked }); bindLinkSettings(); if (st.on) showLinkQr(); };
+  c.onchange = async () => { st = await api.post('/api/link/config', { on: c.checked }); (await import('./remotectl.js')).setPushing(st.on); bindLinkSettings(); if (st.on) showLinkQr(); };
   $('#cLinkQr').onclick = async () => { if (!c.checked) { await api.post('/api/link/config', { on: true }); bindLinkSettings(); } showLinkQr(); };
 }
 
@@ -151,7 +238,15 @@ export async function showLinkQr() {
 
 export function initLink() {
   bus.on('sse:pl', () => loadPlaylists().catch(() => {}));   // el celular cambió playlists en la PC
-  if (!isAndroid) return;
+  if (!isAndroid) {
+    // el celular pasó su música a esta PC
+    bus.on('sse:handoff', async (h) => {
+      if (!h || !Array.isArray(h.tracks)) return;
+      const n = await playResolved(h.tracks, h.index || 0, h.pos || 0, h.playing !== false);
+      toast(n ? `📱 sigue acá lo que sonaba en ${h.from || 'el celular'}` : 'esas canciones no están en esta PC ni online', n ? { sub: `${n} ${n === 1 ? 'canción' : 'canciones'} en la cola`, ms: 2600 } : { kind: 'warn' });
+    });
+    return;
+  }
   let lastDl = false;
   bus.on('sse:link', (st) => {
     if (!st) return;
@@ -163,4 +258,5 @@ export function initLink() {
   });
   bus.on('lib:loaded', () => { if (isPcLinked()) loadPcLibrary(); });
   setTimeout(loadPcLibrary, 1500);
+  startWatch();
 }

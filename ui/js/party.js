@@ -578,7 +578,7 @@ function renderPanel() {
     <div class="pbody">
       <div class="pmem">${memberChips(host) || '<span class="m">esperando…</span>'}</div>
       ${host && party.banned.length ? `<div class="pban">bloqueados: ${party.banned.map((b, i) => `<span>${esc(b.name)} <button class="ico" data-unban="${i}" title="dejar que vuelva a entrar">desbloquear</button></span>`).join('')}</div>` : ''}
-      ${host ? `<div class="m" id="partyNp">${esc(hostNpText())}</div><div class="ptools"><button type="button" class="cb sm${party.karaoke ? ' on' : ''}" data-pt="karaoke" title="abre la letra para todos, grande">🎤 karaoke</button><button type="button" class="cb sm${party.game.on ? ' on' : ''}" data-pt="game" title="en cada canción, el primero que escribe el nombre en el chat suma un punto">🎮 adiviná</button><button type="button" class="cb sm${party.rate.on ? ' on' : ''}" data-pt="rate" title="cada uno le pone de 1 a 5 estrellas a la que suena">⭐ calificar</button><button type="button" class="cb sm${P.get('partySceneShare') !== false ? ' on' : ''}" data-pt="battle" title="batalla de canciones: cada uno manda una, se enfrentan de a dos y la sala vota">⚔ batalla</button><button type="button" class="cb sm${P.get('partySceneShare') !== false ? ' on' : ''}" data-pt="scene" title="los invitados ven tu fondo animado (y la nieve en Navidad y Año Nuevo); cada uno lo puede apagar con 🎨">🎨 fondo para todos</button></div><label class="pauto"><input type="checkbox" id="partyReqsOn"${P.get('partyReqs') !== false ? ' checked' : ''}> permitir pedidos de los invitados</label><label class="pauto"${P.get('partyReqs') === false ? ' hidden' : ''}><input type="checkbox" id="partyAuto"${P.get('partyAuto') === true ? ' checked' : ''}> aceptarlos sin preguntar</label><div class="preqs" id="partyReqs" hidden></div>` : `<div class="m" id="partyNp">${esc(party.guessHidden ? '🎮 ¿qué canción es? escribí el nombre en el chat' : party.npText || 'esperando al anfitrión…')}</div>${party.reqsOff ? '<div class="m">🚫 el anfitrión desactivó los pedidos</div>' : ''}`}
+      ${host ? `<div class="m" id="partyNp">${esc(hostNpText())}</div><div class="ptools"><button type="button" class="cb sm${party.karaoke ? ' on' : ''}" data-pt="karaoke" title="abre la letra para todos, grande">🎤 karaoke</button><button type="button" class="cb sm${party.game.on ? ' on' : ''}" data-pt="game" title="en cada canción, el primero que escribe el nombre en el chat suma puntos: 3 si tarda menos de 10 s, 2 hasta 30 s, 1 después">🎮 adiviná</button><button type="button" class="cb sm${party.rate.on ? ' on' : ''}" data-pt="rate" title="cada uno le pone de 1 a 5 estrellas a la que suena">⭐ calificar</button><button type="button" class="cb sm${P.get('partySceneShare') !== false ? ' on' : ''}" data-pt="battle" title="batalla de canciones: cada uno manda una, se enfrentan de a dos y la sala vota">⚔️ batalla</button><button type="button" class="cb sm${P.get('partySceneShare') !== false ? ' on' : ''}" data-pt="scene" title="los invitados ven tu fondo animado (y la nieve en Navidad y Año Nuevo); cada uno lo puede apagar con 🎨">🎨 fondo para todos</button></div><label class="pauto"><input type="checkbox" id="partyReqsOn"${P.get('partyReqs') !== false ? ' checked' : ''}> permitir pedidos de los invitados</label><label class="pauto"${P.get('partyReqs') === false ? ' hidden' : ''}><input type="checkbox" id="partyAuto"${P.get('partyAuto') === true ? ' checked' : ''}> aceptarlos sin preguntar</label><div class="preqs" id="partyReqs" hidden></div>` : `<div class="m" id="partyNp">${esc(party.guessHidden ? '🎮 ¿qué canción es? escribí el nombre en el chat' : party.npText || 'esperando al anfitrión…')}</div>${party.reqsOff ? '<div class="m">🚫 el anfitrión desactivó los pedidos</div>' : ''}`}
       <div class="pfz" id="partyFz" hidden></div>
       ${battleHtml(host)}
       ${party.game.on ? `<div class="pgame">🎮 adiviná la canción${scoreLine() ? ' · ' + esc(scoreLine()) : ''}</div>` : ''}
@@ -654,7 +654,7 @@ function renderPanel() {
     if (c) {
       if (c.kind === 'help') return showHelp();
       if (c.kind === 'fw') return sendReact('fuegos');
-      if (c.kind === 'bentry') { if (host) return battleEntry(party.me, party.name, c.q); send(party.peers.get('host').ch, { t: 'bentry', q: shortReq(c.q) }); sysMsg('⚔ mandaste «' + c.q + '» a la batalla', false, 'cmd'); return; }
+      if (c.kind === 'bentry') { if (host) return battleEntry(party.me, party.name, c.q); send(party.peers.get('host').ch, { t: 'bentry', q: shortReq(c.q) }); sysMsg('⚔️ mandaste «' + c.q + '» a la batalla', false, 'cmd'); return; }
       if (c.kind === 'battle') { if (!host) return sysMsg('la batalla la arranca el anfitrión'); return battleStart(); }
       if (c.kind === 'score') return sysMsg(party.game.on || Object.keys(party.game.scores).length ? '🏆 ' + (scoreLine() || 'nadie sumó puntos todavía') : 'no hay ningún juego en marcha');
       if (['game', 'rate', 'karaoke'].includes(c.kind)) {
@@ -1202,7 +1202,7 @@ function toggleGuess() {
   if (!party.peers.size) return sysMsg('para jugar hace falta al menos un invitado');
   party.game = { on: true, scores: {}, cur: null, round: 0 };
   toAll({ t: 'game', on: true, scores: {} });
-  sysMsg('🎮 empieza «adiviná la canción»: en cada canción, el primero que escribe el nombre en el chat suma un punto', true);
+  sysMsg('🎮 empieza «adiviná la canción»: en cada canción, el primero que escribe el nombre en el chat suma puntos (más rápido, más puntos)', true);
   newRound();
   renderPanel();
 }
@@ -1211,17 +1211,28 @@ function newRound() {
   if (!g.on || !t) return;
   if (g.cur && !g.cur.solved) sysMsg(`nadie la adivinó: era «${g.cur.title}»${g.cur.artist ? ' — ' + g.cur.artist : ''}`, true);
   g.round++;
-  g.cur = { id: t.id, title: t.title, artist: t.artist || '', solved: false };
+  g.cur = { id: t.id, title: t.title, artist: t.artist || '', solved: false, at: Date.now() };
   toAll({ t: 'game', round: g.round, scores: g.scores });
-  sysMsg(`🎮 ronda ${g.round}: ¿qué canción es?`, true);
+  sysMsg(`🎮 ronda ${g.round}: ¿qué canción es? (en 10 s vale 3 puntos, en 30 s 2)`, true);
+  // a los 25 s sin que nadie la adivine: una pista (la primera letra y cuántas palabras tiene)
+  clearTimeout(g.hintT);
+  const cur = g.cur;
+  g.hintT = setTimeout(() => { if (party && party.game.on && party.game.cur === cur && !cur.solved) sysMsg('💡 pista: ' + guessHint(cur.title), true); }, 25000);
+}
+function guessHint(title) {
+  const w = core(title).split(' ').filter(Boolean);
+  if (!w.length) return 'sin pista';
+  return `empieza con «${w[0][0].toUpperCase()}» · ${w.length} ${w.length === 1 ? 'palabra' : 'palabras'}`;
 }
 // un mensaje de un invitado: ¿adivinó? (el anfitrión no lo reenvía: diría la respuesta antes de anunciarla)
 function guessHit(pid, who, text) {
   const g = party && party.game; if (!g || !g.on || !g.cur || g.cur.solved) return false;
   if (!guessOk(text, g.cur.title)) return false;
-  g.cur.solved = true;
-  g.scores[who] = (g.scores[who] || 0) + 1;
-  sysMsg(`🎉 ${who} la adivinó: «${g.cur.title}»${g.cur.artist ? ' — ' + g.cur.artist : ''} (+1 · tiene ${g.scores[who]})`, true);
+  g.cur.solved = true; clearTimeout(g.hintT);
+  // más rápido, más puntos: hasta 10 s → 3, hasta 30 s → 2, después → 1
+  const secs = (Date.now() - (g.cur.at || Date.now())) / 1000, pts = secs <= 10 ? 3 : secs <= 30 ? 2 : 1;
+  g.scores[who] = (g.scores[who] || 0) + pts;
+  sysMsg(`🎉 ${who} la adivinó en ${Math.max(1, Math.round(secs))} s: «${g.cur.title}»${g.cur.artist ? ' — ' + g.cur.artist : ''} (+${pts} · tiene ${g.scores[who]})`, true);
   toAll({ t: 'game', reveal: true, scores: g.scores });
   floatReact(who, 'fiesta'); toAll({ t: 'react', who, e: 'fiesta' });
   renderPanel();
@@ -1231,7 +1242,7 @@ function endGuess(quiet) {
   const g = party.game; if (!g.on) return;
   if (g.cur && !g.cur.solved && !quiet) sysMsg(`era «${g.cur.title}»${g.cur.artist ? ' — ' + g.cur.artist : ''}`, true);
   const rank = Object.entries(g.scores).sort((a, b) => b[1] - a[1]);
-  g.on = false; g.cur = null;
+  g.on = false; g.cur = null; clearTimeout(g.hintT);
   toAll({ t: 'game', on: false, reveal: true, scores: g.scores });
   sysMsg(rank.length ? `🏆 terminó el juego · ganó ${rank[0][0]} con ${rank[0][1]} ${rank[0][1] === 1 ? 'punto' : 'puntos'}${rank.length > 1 ? ' · ' + scoreLine() : ''}` : '🎮 terminó el juego: nadie sumó puntos', true);
   if (!quiet) renderPanel();
@@ -1386,7 +1397,7 @@ function battleStart() {
   if (!party || party.role !== 'host') return;
   if (party.battle && party.battle.phase !== 'done') return battleStop();
   party.battle = { phase: 'collect', entries: [], votes: new Map(), tok: 0 };
-  sysMsg('⚔ batalla de canciones: cada uno manda la suya con /b nombre o link (hasta 8). Cuando estén, el anfitrión toca «empezar»', true);
+  sysMsg('⚔️ batalla de canciones: cada uno manda la suya con /b nombre o link (hasta 8). Cuando estén, el anfitrión toca «empezar»', true);
   toAll({ t: 'battle', phase: 'collect' });
   renderPanel();
 }
@@ -1394,7 +1405,7 @@ function battleStop() {
   const b = party.battle; if (!b) return;
   b.tok++; b.phase = 'done';
   toAll({ t: 'battle', phase: 'done' });
-  sysMsg('⚔ terminó la batalla', true); renderPanel();
+  sysMsg('⚔️ terminó la batalla', true); renderPanel();
 }
 async function battleEntry(pid, who, q) {
   const b = party && party.battle; if (!b || b.phase !== 'collect') return tell(pid, 'no hay ninguna batalla juntando canciones');
@@ -1407,13 +1418,13 @@ async function battleEntry(pid, who, q) {
     const t = T('yt_' + it.videoId) || remoteTrack(it);
     b.entries = b.entries.filter((e) => e.who !== who);
     b.entries.push({ who, id: t.id, title: t.title, artist: t.artist || '' });
-    sysMsg(`⚔ ${who} entra con «${t.title}» (${b.entries.length}/8)`, true); renderPanel();
+    sysMsg(`⚔️ ${who} entra con «${t.title}» (${b.entries.length}/8)`, true); renderPanel();
   } catch { tell(pid, `no pude buscar «${q}»`); }
 }
 const wait = (ms, tok) => new Promise((ok) => setTimeout(() => ok(party && party.battle && party.battle.tok === tok), ms));
 async function battleRun() {
   const b = party && party.battle; if (!b || b.phase !== 'collect') return;
-  if (b.entries.length < 2) return sysMsg('⚔ hacen falta al menos 2 canciones');
+  if (b.entries.length < 2) return sysMsg('⚔️ hacen falta al menos 2 canciones');
   const tok = ++b.tok;
   let round = b.entries.slice().sort(() => Math.random() - 0.5);
   while (round.length > 1) {
@@ -1423,7 +1434,7 @@ async function battleRun() {
       if (!B) { next.push(A); continue; }
       b.phase = 'vote'; b.match = { a: A, b: B }; b.votes = new Map();
       const pub = { t: 'battle', phase: 'vote', a: { ti: A.title, ar: A.artist, w: A.who }, b: { ti: B.title, ar: B.artist, w: B.who }, final: round.length === 2 };
-      toAll(pub); party.battleView = pub; sysMsg(`⚔ ${round.length === 2 ? 'FINAL' : 'ronda'}: «${A.title}» vs «${B.title}» · voten A o B`, true); renderPanel();
+      toAll(pub); party.battleView = pub; sysMsg(`⚔️ ${round.length === 2 ? 'FINAL' : 'ronda'}: «${A.title}» vs «${B.title}» · voten A o B`, true); renderPanel();
       for (const [x, label] of [[A, 'A'], [B, 'B']]) {
         player.playList([x.id], 0); b.playing = label; toAll({ t: 'battle', playing: label }); renderPanel();
         if (!(await wait(3000, tok))) return;
@@ -1434,7 +1445,7 @@ async function battleRun() {
       if (!(await wait(BATTLE_VOTE, tok))) return;
       let va = 0, vb = 0; for (const v of b.votes.values()) v === 'a' ? va++ : vb++;
       const win = va > vb ? A : vb > va ? B : Math.random() < 0.5 ? A : B;
-      sysMsg(`⚔ ${va} a ${vb}: pasa «${win.title}» (de ${win.who})`, true);
+      sysMsg(`⚔️ ${va} a ${vb}: pasa «${win.title}» (de ${win.who})`, true);
       next.push(win);
     }
     round = next;
@@ -1459,11 +1470,19 @@ function myBattleVote(pick) {
 }
 function battleHtml(host) {
   const v = party.battleView, b = party.battle;
-  if (host && b && b.phase === 'collect') return `<div class="pbattle"><b>⚔ batalla: ${b.entries.length}/8 canciones</b><span class="m">${b.entries.map((e) => esc(e.who + ': ' + e.title)).join(' · ') || 'manden la suya con /b canción'}</span><button type="button" class="go" data-pt="brun"${b.entries.length < 2 ? ' disabled' : ''}>empezar</button></div>`;
-  if (!host && party.battleCollect) return '<div class="pbattle"><b>⚔ batalla de canciones</b><span class="m">mandá la tuya con /b nombre o link</span></div>';
+  if (host && b && b.phase === 'collect') return `<div class="pbattle"><b>⚔️ batalla: ${b.entries.length}/8 canciones</b><span class="m">${b.entries.map((e) => esc(e.who + ': ' + e.title)).join(' · ') || 'manden la suya con /b canción'}</span><button type="button" class="go" data-pt="brun"${b.entries.length < 2 ? ' disabled' : ''}>empezar</button></div>`;
+  if (!host && party.battleCollect) return '<div class="pbattle"><b>⚔️ batalla de canciones</b><span class="m">mandá la tuya con /b nombre o link</span></div>';
   if (!v) return '';
   const pl = party.battlePlaying || (b && b.playing) || '';
-  return `<div class="pbattle"><b>⚔ ${v.final ? 'final' : 'batalla'}: votá</b><div class="pbvs">${['a', 'b'].map((k) => `<button type="button" class="cb${party.myVote === k ? ' on' : ''}" data-bv="${k}"><b>${k.toUpperCase()}${pl === k.toUpperCase() ? ' ♪' : ''}</b> ${esc(v[k].ti)}<span class="m">${esc(v[k].ar)} · de ${esc(v[k].w)}</span></button>`).join('')}</div></div>`;
+  return `<div class="pbattle"><b>⚔️ ${v.final ? 'final' : 'batalla'}: votá</b><div class="pbvs">${['a', 'b'].map((k) => `<button type="button" class="cb${party.myVote === k ? ' on' : ''}" data-bv="${k}"><b>${k.toUpperCase()}${pl === k.toUpperCase() ? ' ♪' : ''}</b> ${esc(v[k].ti)}<span class="m">${esc(v[k].ar)} · de ${esc(v[k].w)}</span></button>`).join('')}</div></div>`;
+}
+
+// un mensaje tuyo en el chat de la sala (lo usa el puntaje de karaoke)
+export function sayInParty(text) {
+  if (!party) return false;
+  if (party.role === 'host') chat(party.name, text);
+  else send(party.peers.get('host').ch, { t: 'chat', text: String(text).slice(0, 300) });
+  return true;
 }
 
 // --- 10. comentarios en el segundo exacto: lo que comentás en la sala lo ven todos en ese momento ---
