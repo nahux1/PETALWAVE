@@ -46,6 +46,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         current = this
+        // 🎧 sonido según el auricular: avisar a la interfaz cuando se conecta o desconecta una salida de audio
+        try { (getSystemService(AUDIO_SERVICE) as android.media.AudioManager).registerAudioDeviceCallback(audioCb, android.os.Handler(mainLooper)) } catch (_: Exception) {}
         // solo en la versión de prueba (debug): permitir inspeccionar la interfaz desde la PC. La publicada no lo tiene.
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) WebView.setWebContentsDebuggingEnabled(true)
         web = WebView(this).apply {
@@ -281,6 +283,7 @@ class MainActivity : Activity() {
         @JavascriptInterface fun media(json: String) = PlayerService.update(json)
         @JavascriptInterface fun lyrics(json: String) = PlayerService.lyrics(json)
         @JavascriptInterface fun sensors(flip: Boolean, run: Boolean) = PlayerService.sensors(flip, run)
+        @JavascriptInterface fun audioOut(): String = audioOutJson()
         // alarma con música: alarma del sistema (suena aunque el celular esté bloqueado); "0" la borra
         @JavascriptInterface fun alarm(at: String) = runOnUiThread {
             try {
@@ -365,7 +368,28 @@ class MainActivity : Activity() {
         }
     }
 
+    private val audioCb = object : android.media.AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>?) { cmd("audioout") }
+        override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>?) { cmd("audioout") }
+    }
+    // la salida que se está usando: bluetooth > con cable/USB > parlante del celular
+    fun audioOutJson(): String = try {
+        val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
+        val T = android.media.AudioDeviceInfo::class.java
+        val bt = setOf(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) + (if (Build.VERSION.SDK_INT >= 31) setOf(T.getField("TYPE_BLE_HEADSET").getInt(null), T.getField("TYPE_BLE_SPEAKER").getInt(null)) else emptySet())
+        val wired = setOf(android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES, android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET, android.media.AudioDeviceInfo.TYPE_USB_HEADSET, android.media.AudioDeviceInfo.TYPE_USB_DEVICE)
+        val rank = { t: Int -> if (t in bt) 3 else if (t in wired) 2 else if (t == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) 1 else 0 }
+        val d = am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).maxByOrNull { rank(it.type) }
+        if (d == null || rank(d.type) == 0) "" else {
+            val prod = d.productName?.toString()?.trim().orEmpty()
+            val name = when (rank(d.type)) { 1 -> "parlante del celular"; 2 -> if (prod.isNotEmpty() && d.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET) prod else "auriculares con cable"; else -> prod.ifEmpty { "auricular bluetooth" } }
+            // el id no usa el número interno (cambia al reconectar): tipo + nombre
+            JSONObject().put("id", "a:" + rank(d.type) + ":" + (if (rank(d.type) == 3 || d.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET) prod else "")).put("name", name).toString()
+        }
+    } catch (_: Exception) { "" }
+
     override fun onDestroy() {
+        try { (getSystemService(AUDIO_SERVICE) as android.media.AudioManager).unregisterAudioDeviceCallback(audioCb) } catch (_: Exception) {}
         if (current === this) current = null
         if (::web.isInitialized) web.destroy()
         super.onDestroy()
