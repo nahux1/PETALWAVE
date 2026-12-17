@@ -223,7 +223,7 @@ function headerHtml(list) {
   switch (view.type) {
     case 'rule': return big(ruleById(view.key)?.name || 'Playlist', firstCover(list), 'playlist con reglas',
       '<button class="cb" data-h="editrule">editar reglas</button><button class="cb danger" data-h="delrule">borrar</button>');
-    case 'artist': return big(view.key, firstCover(list), 'artista', `<button class="cb" data-h="radio">${icon('radio')} radio</button>`);
+    case 'artist': return big(view.key, firstCover(list), 'artista', `<button class="cb" data-h="radio">${icon('radio')} radio</button><button class="cb" data-h="rank" title="elegí entre dos canciones hasta armar tu top de este artista">🥇 mi ranking</button>`);
     case 'album': return big(view.key.album, firstCover(list), 'álbum · ' + view.key.artist);
     case 'genre': return big(view.key, null, 'género');
     case 'year': return big(view.key, null, 'año');
@@ -300,6 +300,7 @@ function bindHeader(head, list) {
   }));
   head.querySelectorAll('[data-h]').forEach((b) => (b.onclick = async () => {
     if (b.dataset.h === 'sharepl') return sharePlaylist(view.key);
+    if (b.dataset.h === 'rank') return import('./rank.js').then((m) => m.openRank(view.key));
     if (b.dataset.h === 'giftpl') { const p = D.playlists.find((x) => x.id === view.key); if (p) return import('./gifts.js').then((m) => m.sendGift({ ids: p.tracks, title: p.name })); return; }
     if (b.dataset.h === 'recsnew') {
       // otra tanda de verdad: se cambia el azar y lo que se acaba de mostrar queda para después

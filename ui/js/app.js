@@ -49,6 +49,9 @@ import { initMemories } from './memories.js';
 import { initDiary } from './diary.js';
 import { initRediscover } from './rediscover.js';
 import { initDevSound } from './devsound.js';
+import { initReleases } from './releases.js';
+import { initAch } from './achievements.js';
+import { initMonthly } from './monthly.js';
 import { initGifts } from './gifts.js';
 import { initWeather } from './weather.js';
 import { initWeekly } from './weekly.js';
@@ -449,7 +452,7 @@ async function boot() {
   initCumple();
   initSfx();
   initThemeCodes();
-  initHomeCards(); initMemories(); initDiary(); initRediscover(); initGifts(); initWeather(); initWeekly(); initComments();
+  initHomeCards(); initMemories(); initDiary(); initRediscover(); initReleases(); initAch(); initMonthly(); initGifts(); initWeather(); initWeekly(); initComments();
   bus.on('custom', debounce(() => { if (libShown()) renderLib(); }, 150));
   initLibrary();
   initSide();

@@ -36,7 +36,7 @@ class PlayerService : Service(), SensorEventListener {
         // la letra con tiempos de la canción que suena: la línea que se canta va en la pantalla bloqueada
         fun lyrics(json: String) { instance?.let { s -> s.ui.post { s.setLyrics(json) } } }
         // sensores: "dar vuelta el celu pausa" y "modo correr" (cuenta pasos con el acelerómetro, sin permisos)
-        fun sensors(flip: Boolean, run: Boolean) { instance?.let { s -> s.ui.post { s.flipOn = flip; s.runOn = run; s.syncSensors() } } }
+        fun sensors(flip: Boolean, run: Boolean, sleep: Boolean) { instance?.let { s -> s.ui.post { s.flipOn = flip; s.runOn = run; s.sleepOn = sleep; s.syncSensors() } } }
     }
     private val ui = Handler(Looper.getMainLooper())
 
@@ -161,17 +161,32 @@ class PlayerService : Service(), SensorEventListener {
     private var flipOn = false; private var runOn = false; private var listening = false
     private var downSince = 0L; private var upSince = 0L; private var flipPaused = false
     private var gAvg = 9.8; private var lastStep = 0L; private val steps = ArrayDeque<Long>(); private var lastCad = 0L
+    // 😴 dormirte con música: de noche, si el celu queda quieto 20 minutos mientras suena, la interfaz baja la música
+    // de a poco y pausa ("sleepy"). Si se mueve mientras baja, sigue normal ("awake").
+    private var sleepOn = false; private var lastMove = 0L; private var sleepSent = false
+    private val px = FloatArray(3); private var fast = false
     private fun syncSensors() {
-        val want = (flipOn && (playing || flipPaused)) || (runOn && playing)
-        if (want == listening) return
+        val want = (flipOn && (playing || flipPaused)) || (runOn && playing) || (sleepOn && playing)
+        val wantFast = flipOn || runOn   // dormir no necesita mirar rápido (gasta menos batería)
+        if (want == listening && (!want || wantFast == fast)) return
         val sm = getSystemService(SENSOR_SERVICE) as SensorManager
         val acc = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
-        if (want) sm.registerListener(this, acc, SensorManager.SENSOR_DELAY_GAME) else { sm.unregisterListener(this); flipPaused = false; steps.clear() }
-        listening = want
+        if (listening) sm.unregisterListener(this)
+        if (want) { sm.registerListener(this, acc, if (wantFast) SensorManager.SENSOR_DELAY_GAME else SensorManager.SENSOR_DELAY_NORMAL); lastMove = SystemClock.elapsedRealtime(); sleepSent = false }
+        else { flipPaused = false; steps.clear() }
+        listening = want; fast = wantFast
     }
+    private fun nightNow(): Boolean { val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY); return h >= 21 || h < 7 }
     override fun onAccuracyChanged(s: Sensor?, a: Int) {}
     override fun onSensorChanged(e: SensorEvent) {
         val x = e.values[0]; val y = e.values[1]; val z = e.values[2]; val t = SystemClock.elapsedRealtime()
+        if (sleepOn) {
+            // movimiento = cambio de más de 0,35 m/s² en algún eje respecto de la lectura anterior (respirar o un auto que pasa no alcanza)
+            val moved = Math.abs(x - px[0]) > 0.35f || Math.abs(y - px[1]) > 0.35f || Math.abs(z - px[2]) > 0.35f
+            px[0] = x; px[1] = y; px[2] = z
+            if (moved) { lastMove = t; if (sleepSent) { sleepSent = false; MainActivity.cmd("awake") } }
+            else if (playing && !sleepSent && nightNow() && t - lastMove > 20 * 60_000) { sleepSent = true; MainActivity.cmd("sleepy") }
+        }
         if (flipOn) {
             // boca abajo (pantalla contra la mesa) y quieto un segundo: pausa. Al levantarlo, sigue.
             val g = Math.sqrt((x * x + y * y + z * z).toDouble())
