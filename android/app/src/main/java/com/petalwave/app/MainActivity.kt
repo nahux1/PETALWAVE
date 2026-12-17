@@ -282,7 +282,7 @@ class MainActivity : Activity() {
         } catch (_: Exception) { "wifi" }
         @JavascriptInterface fun media(json: String) = PlayerService.update(json)
         @JavascriptInterface fun lyrics(json: String) = PlayerService.lyrics(json)
-        @JavascriptInterface fun sensors(flip: Boolean, run: Boolean) = PlayerService.sensors(flip, run)
+        @JavascriptInterface fun sensors(flip: Boolean, run: Boolean, sleep: Boolean) = PlayerService.sensors(flip, run, sleep)
         @JavascriptInterface fun audioOut(): String = audioOutJson()
         // alarma con música: alarma del sistema (suena aunque el celular esté bloqueado); "0" la borra
         @JavascriptInterface fun alarm(at: String) = runOnUiThread {

@@ -77,16 +77,37 @@ function onCadence(spm) {
   nudge(); pickNext();
 }
 
-function sensors() { try { nat.sensors && nat.sensors(P.get('flipPause') === true, running()); } catch {} }
+function sensors() { try { nat.sensors && nat.sensors(P.get('flipPause') === true, running(), P.get('sleepDetect') === true); } catch {} }
+// 😴 dormirte con música: el celu avisa "sleepy" (de noche, quieto 20 min) → la música baja en 90 s y pausa.
+// Si lo movés mientras baja ("awake"), o tocás play/siguiente, vuelve al volumen de siempre.
+const sleep = { t: 0, k: 1 };
+function sleepFade() {
+  if (sleep.t || engine.paused) return;
+  toast('😴 parece que te dormiste', { sub: 'bajo la música de a poco · mové el celu para seguir', ms: 4000 });
+  sleep.k = 1;
+  sleep.t = setInterval(() => {
+    sleep.k -= 1 / 90;
+    const v = P.get('vol');
+    if (sleep.k <= 0) { stopFade(); engine.pause(); return; }
+    engine.setVolume(v.master * sleep.k, v.muted);
+  }, 1000);
+}
+function stopFade() { if (!sleep.t) return; clearInterval(sleep.t); sleep.t = 0; player.applySound(); }
 
 export function initPhone() {
   if (!nat || !nat.media) return;
   sensors();
   bus.on('np', (t) => { sendLyrics(t); if (running()) setTimeout(() => { nudge(); pickNext(); }, 800); });
   bus.on('prefs', (k) => {
-    if (k === 'flipPause' || k === 'runMode') { sensors(); if (k === 'runMode') { run.told = false; nudge(); } }
+    if (k === 'flipPause' || k === 'runMode' || k === 'sleepDetect') { sensors(); if (k === 'runMode') { run.told = false; nudge(); } }
     if (k === 'lockLyrics') sendLyrics(player.current());
   });
-  document.addEventListener('pw-cmd', (e) => { const c = String(e.detail || ''); if (c.startsWith('cadence:')) onCadence(+c.slice(8) || 0); });
+  document.addEventListener('pw-cmd', (e) => {
+    const c = String(e.detail || '');
+    if (c.startsWith('cadence:')) onCadence(+c.slice(8) || 0);
+    else if (c === 'sleepy' && P.get('sleepDetect') === true) sleepFade();
+    else if (c === 'awake' || c === 'play' || c === 'next' || c === 'prev') stopFade();
+  });
+  bus.on('np', stopFade);
   const t = player.current(); if (t) sendLyrics(t);
 }
