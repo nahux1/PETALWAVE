@@ -96,6 +96,7 @@ export async function openBlend(pasted = '') {
 }
 async function showResult(mine, them) {
   const f = affinity(mine, them), list = blendList(mine, them), who = them.n || 'esa persona';
+  import('./achievements.js').then((a) => { a.markAch('blend', 1); a.markAch('blendPct', f.pct); }).catch(() => {});
   const go = await modal({
     title: `💞 vos y ${who}: ${f.pct}%`,
     html: `<div class="bl-pct"><b>${f.pct}%</b><span>${pctWord(f.pct)}</span></div>
