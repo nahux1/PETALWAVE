@@ -194,7 +194,8 @@ function refreshAppMemory() {
     appMemory = { appMem: mb, appMemComplete: true, appMemParts: [{ name: 'Node.js', mb }] };
     return;
   }
-  if (appMemoryRunning || Date.now() - appMemoryAt < 30000) return;   // abrir PowerShell cuesta: como mucho cada 30 s
+  // abrir PowerShell cuesta (en una PC vieja, segundos de procesador y ~60 MB): como mucho cada 30 s, o cada 2 min si el equipo es modesto
+  if (appMemoryRunning || Date.now() - appMemoryAt < (LOW_HW ? 120000 : 30000)) return;
   appMemoryRunning = true;
   const script = `$ErrorActionPreference='Stop'; $ps=@(Get-CimInstance Win32_Process); $byId=@{}; foreach($p in $ps){$byId[[int]$p.ProcessId]=$p}; $root=${process.pid}; $parent=${process.ppid}; if($byId.ContainsKey($parent) -and $byId[$parent].Name -ieq 'petalwave.exe'){$root=$parent}; $ids=New-Object 'System.Collections.Generic.List[int]'; [void]$ids.Add([int]$root); do{$old=$ids.Count; foreach($p in $ps){if($ids.Contains([int]$p.ParentProcessId) -and !$ids.Contains([int]$p.ProcessId)){[void]$ids.Add([int]$p.ProcessId)}}}while($ids.Count -gt $old); [void]$ids.Remove([int]$PID); $rows=@(foreach($id in $ids){$p=Get-Process -Id $id -ErrorAction SilentlyContinue; if($p){[pscustomobject]@{name=$p.ProcessName;mb=[Math]::Round($p.WorkingSet64/1MB,1)}}}); ConvertTo-Json -InputObject $rows -Compress`;
   execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 8000, maxBuffer: 1024 * 1024 }, (err, stdout) => {
@@ -230,7 +231,11 @@ function totalMem() {
   }
   return t;
 }
-function sysStats() {
+// equipo modesto (4,5 GB o menos, o 2 núcleos o menos): el servidor hace menos trabajo de fondo
+const LOW_HW = os.totalmem() <= 4.6 * 1024 ** 3 || os.cpus().length <= 2;
+// light: solo lo que no cuesta nada (memoria total y núcleos), sin abrir PowerShell; lo usa ui/js/hw.js al arrancar
+function sysStats(light) {
+  if (light) return { ramTotal: Math.round(totalMem() / 1048576), cores: os.cpus().length, low: LOW_HW };
   const s = cpuSnap(), di = s.idle - lastCpu.idle, dt = s.total - lastCpu.total; lastCpu = s;
   refreshAppMemory();
   return {
@@ -367,7 +372,7 @@ async function route(req, res) {
     cookiesTxt: fs.existsSync(COOKIES_TXT), cookieExpired, version: updater.current,
     formats: { audio: AUDIO_FORMATS, video: VIDEO_QUALITIES },
   });
-  if (p === '/api/sys') return U.json(res, 200, sysStats());
+  if (p === '/api/sys') return U.json(res, 200, sysStats(u.searchParams.get('light') === '1'));
   // espacio libre donde se guardan las descargas (las automáticas paran antes de llenar el disco)
   if (p === '/api/disk') {
     try { const s = fs.statfsSync(S.downloadDir); return U.json(res, 200, { free: s.bavail * s.bsize, total: s.blocks * s.bsize }); }
