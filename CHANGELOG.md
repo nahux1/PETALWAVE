@@ -1,5 +1,11 @@
 # petalwave — registro de cambios
 
+## 2.30.0 — diario musical, mezcla de dos, redescubrí y sonido según el auricular (Android 1.24.0)
+- **Diario musical** (`ui/js/diary.js`): `pw-diary` por día (canción, carita, frase), tarjeta desde las 19 h, calendario por mes y «tu año en canciones» (`yearSongs`).
+- **Mezcla de dos** (`ui/js/blend.js`): código `PWB1.` (artistas y canciones de 4 meses, deflate-raw + base64url), afinidad por coseno de rankings y playlist «💞 mezcla con …».
+- **Redescubrí** (`ui/js/rediscover.js`): ≥ 4 escuchas, la última hace más de 45 días y pocos saltos; una por día en Inicio.
+- **Sonido según el auricular** (`ui/js/devsound.js`): volumen y ecualizador por salida. Linux: `/api/audioout` (pactl, salida y puerto); Android: `PetalwaveNative.audioOut()` + `AudioDeviceCallback` → `pw-cmd audioout`; Windows: nombre de la salida predeterminada del navegador.
+
 ## 2.29.0 — perfiles, karaoke con puntaje, acordes, modo concentración y adaptación al equipo (Android 1.23.0)
 - **Adaptarse al equipo** (`ui/js/hw.js`): RAM (`/api/sys?light=1`, respeta el límite de cgroup en Linux), núcleos y una prueba de velocidad de ~40 ms → nivel liviano/intermedio/normal/completo; baja `perf` solo si no se eligió a mano (`perfAuto`, `perfPicked`). Electron con ≤ 3,2 GB usa `enable-low-end-device-mode`. Windows: `/api/sys?light=1` no abre PowerShell y en equipos modestos (≤ 4,5 GB o ≤ 2 núcleos) la memoria de los procesos se consulta cada 2 min en vez de 30 s.
 - **Discos sin cortes** (`audio.js` `gapCheck`/`preload`, `player.js` `albumNext`), **acordes** (`chords.js`), **modo concentración** (`focus.js`), **puntaje de karaoke** (`singscore.js`), **tu gusto en palabras** (`taste.js` `tasteWords`).

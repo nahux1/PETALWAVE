@@ -223,6 +223,19 @@ function refreshAppMemory() {
     }
   });
 }
+function pactl(args) {
+  return new Promise((ok) => execFile('pactl', args, { timeout: 2500, env: { ...process.env, LC_ALL: 'C' }, maxBuffer: 1024 * 1024 }, (e, out) => ok(e ? '' : String(out))));
+}
+async function audioOut() {
+  if (process.platform !== 'linux') return { supported: false };
+  const sink = (await pactl(['get-default-sink'])).trim();
+  if (!sink) return { supported: false };
+  const all = await pactl(['list', 'sinks']), block = all.split(/\n(?=Sink #)/).find((b) => b.includes('Name: ' + sink + '\n')) || '';
+  const desc = (block.match(/\n\s*Description: (.+)/) || [])[1] || sink;
+  const port = (block.match(/\n\s*Active Port: (.+)/) || [])[1] || '';
+  const portName = port ? ((block.match(new RegExp('\\n\\s*' + port.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ': ([^(\\n]+)')) || [])[1] || '').trim() : '';
+  return { supported: true, id: sink + (port ? '#' + port : ''), name: (desc + (portName && !/bluez/.test(sink) ? ' · ' + portName : '')).slice(0, 80) };
+}
 // memoria total: la del equipo o, si Petalwave corre con un límite (contenedor, systemd), ese límite
 function totalMem() {
   let t = os.totalmem();
@@ -373,6 +386,9 @@ async function route(req, res) {
     formats: { audio: AUDIO_FORMATS, video: VIDEO_QUALITIES },
   });
   if (p === '/api/sys') return U.json(res, 200, sysStats(u.searchParams.get('light') === '1'));
+  // 🎧 qué salida de audio está en uso (ui/js/devsound.js): en Linux, la predeterminada de PipeWire/PulseAudio y su puerto
+  // (en la misma placa, auriculares y parlantes son puertos distintos). En Windows lo resuelve la interfaz
+  if (p === '/api/audioout') return U.json(res, 200, await audioOut());
   // espacio libre donde se guardan las descargas (las automáticas paran antes de llenar el disco)
   if (p === '/api/disk') {
     try { const s = fs.statfsSync(S.downloadDir); return U.json(res, 200, { free: s.bavail * s.bsize, total: s.blocks * s.bsize }); }
