@@ -1,5 +1,14 @@
 # petalwave — registro de cambios
 
+## 2.31.0 — logros, tu mes, tarjeta con la letra, historia, novedades, ranking y dormirte con música (Android 1.25.0)
+- **Tarjeta con la letra** (`ui/js/lyriccard.js`): canvas 1080×1920 o 1080×1080 con la carátula desenfocada; guardar/compartir como en «tu año».
+- **Historia de la canción** (`ui/js/songstory.js`): búsqueda y resumen de Wikipedia (es → en), caché 30 días; CSP con `*.wikipedia.org` en `server.js` y `server.py`.
+- **Novedades de tus artistas** (`ui/js/releases.js`): cada 12 h, `/api/ytm/search?filter=albums` de los 12 artistas más escuchados; la primera vez solo anota.
+- **Logros** (`ui/js/achievements.js`): 16, calculados del historial; mezcla y karaoke avisan con `markAch`.
+- **Ranking de un artista** (`ui/js/rank.js`): ordenamiento por mezcla con duelos (10 canciones → hasta 25 preguntas).
+- **Tu mes en música** (`ui/js/monthly.js`): tarjeta los primeros 10 días del mes.
+- **Dormirte con música** (Android): `PlayerService` mira el acelerómetro en modo lento; 20 min quieto de noche → `pw-cmd sleepy` → `phone.js` baja el volumen en 90 s y pausa.
+
 ## 2.30.0 — diario musical, mezcla de dos, redescubrí y sonido según el auricular (Android 1.24.0)
 - **Diario musical** (`ui/js/diary.js`): `pw-diary` por día (canción, carita, frase), tarjeta desde las 19 h, calendario por mes y «tu año en canciones» (`yearSongs`).
 - **Mezcla de dos** (`ui/js/blend.js`): código `PWB1.` (artistas y canciones de 4 meses, deflate-raw + base64url), afinidad por coseno de rankings y playlist «💞 mezcla con …».
