@@ -1,5 +1,11 @@
 # petalwave — registro de cambios
 
+## Android 1.25.1 — música sin cortes con la pantalla apagada
+- **Audio trabado con la pantalla apagada** (`ui/js/audio.js`): en Android el `AudioContext` usa `latencyHint: 0.2`; con bloques de ~4 ms el WebView no llegaba a tiempo cuando el procesador baja la velocidad (`SyncReader::Read timed out` en el registro).
+- **Prioridad del WebView** (`MainActivity.kt`): `setRendererPriorityPolicy(RENDERER_PRIORITY_IMPORTANT, false)` para que no pierda prioridad cuando no se ve.
+- **Notificación más liviana** (`PlayerService.kt`): carátula achicada a 512 px; el widget no se redibuja con cada línea de la letra.
+- **Diagnóstico**: los errores y avisos de la interfaz van al registro de Android (`adb logcat -s PetalwaveJS`), incluido cuando una canción no se puede reproducir.
+
 ## 2.31.0 — logros, tu mes, tarjeta con la letra, historia, novedades, ranking y dormirte con música (Android 1.25.0)
 - **Tarjeta con la letra** (`ui/js/lyriccard.js`): canvas 1080×1920 o 1080×1080 con la carátula desenfocada; guardar/compartir como en «tu año».
 - **Historia de la canción** (`ui/js/songstory.js`): búsqueda y resumen de Wikipedia (es → en), caché 30 días; CSP con `*.wikipedia.org` en `server.js` y `server.py`.

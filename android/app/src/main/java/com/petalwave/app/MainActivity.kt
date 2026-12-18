@@ -59,6 +59,10 @@ class MainActivity : Activity() {
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             if (Build.VERSION.SDK_INT >= 26) settings.safeBrowsingEnabled = true
+            // la música pasa por el procesador de audio del WebView (ecualizador, volumen parejo, medidores).
+            // Por defecto, con la pantalla apagada Android le baja la prioridad a ese proceso y el audio sale trabado:
+            // se lo deja en prioridad alta también cuando no se ve
+            if (Build.VERSION.SDK_INT >= 26) setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
             settings.userAgentString = settings.userAgentString + " PetalwaveAndroid/" + (packageManager.getPackageInfo(packageName, 0).versionName ?: "1")
             overScrollMode = View.OVER_SCROLL_NEVER
             addJavascriptInterface(NativeBridge(), "PetalwaveNative")
@@ -78,6 +82,13 @@ class MainActivity : Activity() {
                 }
             }
             webChromeClient = object : WebChromeClient() {
+                // errores y avisos de la interfaz al registro de Android (adb logcat -s PetalwaveJS), para diagnosticar
+                override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
+                    val lvl = m.messageLevel()
+                    if (lvl == android.webkit.ConsoleMessage.MessageLevel.ERROR || lvl == android.webkit.ConsoleMessage.MessageLevel.WARNING)
+                        android.util.Log.w("PetalwaveJS", "${m.message()} (${m.sourceId().substringAfterLast('/')}:${m.lineNumber()})")
+                    return true
+                }
                 // cámara (solo para leer códigos QR de playlists compartidas, y solo desde la interfaz de Petalwave)
                 override fun onPermissionRequest(request: android.webkit.PermissionRequest) {
                     runOnUiThread {

@@ -124,7 +124,7 @@ class PlayerService : Service(), SensorEventListener {
             if (cover != artUrl) {
                 artUrl = cover; art = null
                 if (cover.isNotEmpty()) Thread {
-                    art = try { App.conn(cover).inputStream.use { BitmapFactory.decodeStream(it) } } catch (_: Exception) { null }
+                    art = try { smallCover(App.conn(cover).inputStream.use { it.readBytes() }) } catch (_: Exception) { null }
                     publish()
                 }.start()
             }
@@ -145,13 +145,13 @@ class PlayerService : Service(), SensorEventListener {
             lyrT = LongArray(a.length()) { (a.getJSONArray(it).getDouble(0) * 1000).toLong() }
             lyrS = Array(a.length()) { a.getJSONArray(it).getString(1) }
         } catch (_: Exception) { lyrT = LongArray(0); lyrS = emptyArray() }
-        line = lineAt(now()); publish(); lyricTick()
+        line = lineAt(now()); publish(widget = false); lyricTick()
     }
     private val lyrRun = Runnable { lyricTick() }
     private fun lyricTick() {
         ui.removeCallbacks(lyrRun)
         if (!playing || lyrT.isEmpty()) return
-        val l = lineAt(now()); if (l != line) { line = l; publish() }
+        val l = lineAt(now()); if (l != line) { line = l; publish(widget = false) }
         // la próxima vez: justo cuando empieza la línea siguiente
         val t = now(); val nx = lyrT.firstOrNull { it > t + 150 } ?: return
         ui.postDelayed(lyrRun, (nx - 150 - t).coerceIn(80, 10_000))
@@ -210,8 +210,20 @@ class PlayerService : Service(), SensorEventListener {
         }
     }
 
+    // carátula achicada a 512 px como máximo: la notificación, la pantalla bloqueada y el widget la reciben entera
+    // cada vez que se actualizan (una de 1500 px pesa ~9 MB en memoria y se copia a cada uno)
+    private fun smallCover(b: ByteArray): Bitmap? {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(b, 0, b.size, o)
+        var n = 1; while (maxOf(o.outWidth, o.outHeight) / (n * 2) >= 512) n *= 2
+        val bm = BitmapFactory.decodeByteArray(b, 0, b.size, BitmapFactory.Options().apply { inSampleSize = n }) ?: return null
+        val m = maxOf(bm.width, bm.height)
+        return if (m <= 512) bm else Bitmap.createScaledBitmap(bm, bm.width * 512 / m, bm.height * 512 / m, true)
+    }
+
+    // widget = false: solo cambió la línea de la letra, que el widget de la pantalla de inicio no muestra
     @Synchronized
-    private fun publish() {
+    private fun publish(widget: Boolean = true) {
         session.setMetadata(MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, if (line.isNotBlank()) "♪ $line" else artist)
@@ -225,7 +237,7 @@ class PlayerService : Service(), SensorEventListener {
             .setState(if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, pos, if (playing) 1f else 0f, SystemClock.elapsedRealtime())
             .build())
         getSystemService(NotificationManager::class.java).notify(1, build())
-        PlayerWidget.push(this, title, artist, playing, art, liked, shuffle)   // el widget de la pantalla de inicio
+        if (widget) PlayerWidget.push(this, title, artist, playing, art, liked, shuffle)   // el widget de la pantalla de inicio
     }
 
     override fun onDestroy() {
