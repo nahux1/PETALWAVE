@@ -93,7 +93,9 @@ class Engine {
 
   init(videoEl) {
     if (this.ctx) return;
-    const ctx = this.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback' });
+    // en Android el WebView usa bloques de audio muy chicos (~4 ms): con la pantalla apagada el procesador baja la
+    // velocidad, no llega a tiempo y la canción sale trabada. Un margen de 200 ms lo evita (para música no se nota)
+    const ctx = this.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: window.PetalwaveNative ? 0.2 : 'playback' });
     this.mix = ctx.createGain();
     this.pre = ctx.createGain();
     this.bass = ctx.createBiquadFilter(); this.bass.type = 'lowshelf'; this.bass.frequency.value = 100;
@@ -284,6 +286,7 @@ class Engine {
   // play() rechazado: si lo cortó una pausa o una carga nueva (AbortError) o el navegador pide un toque
   // (NotAllowedError), no es que la canción no suene: queda en pausa y no se salta a la siguiente
   playFailed(e, id) {
+    console.warn('no se pudo reproducir', id, e && e.name, e && e.message);
     if (e && (e.name === 'AbortError' || e.name === 'NotAllowedError')) { bus.emit('eng:state', 'pause'); return; }
     bus.emit('eng:error', { id, message: e ? e.message : 'error' });
   }
